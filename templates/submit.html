@@ -1,0 +1,144 @@
+{% extends 'base.html' %}
+
+{% block title %}Report a Campus Issue - CampusVoice{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto space-y-6">
+
+    <!-- Header Box -->
+    <div class="text-center space-y-2">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 mb-2">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"></path></svg>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            Student Problem Reporting Form
+        </h1>
+        <p class="text-sm text-slate-400 max-w-lg mx-auto">
+            Your voice shapes our campus. Submit an issue directly to the Student Council for review, deliberation, and concrete solutions.
+        </p>
+    </div>
+
+    <!-- Main Submission Card -->
+    <div class="glass-panel p-6 sm:p-8 rounded-2xl border border-slate-800 shadow-2xl">
+        <form action="{{ url_for('submit_issue') }}" method="POST" class="space-y-6">
+            
+            <!-- Student Profile / Anonymity Section -->
+            <div class="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
+                <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">1. Student Information</h3>
+                    <label class="flex items-center space-x-2 text-xs text-indigo-300 cursor-pointer">
+                        <input type="checkbox" id="anon-toggle" name="is_anonymous" onchange="toggleStudentFields(this.checked)" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+                        <span>Report Anonymously</span>
+                    </label>
+                </div>
+
+                <div id="student-fields-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300">Full Name</label>
+                        <input type="text" name="student_name" id="student_name" placeholder="e.g. Priya Sharma" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300">Campus Email Address</label>
+                        <input type="email" name="student_email" id="student_email" placeholder="e.g. priya.s@campus.edu" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300">Department / Major</label>
+                        <input type="text" name="department" id="department" placeholder="e.g. Computer Science / Business" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300">Year / Semester</label>
+                        <select name="year" id="year" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+                            <option value="1st Year">1st Year</option>
+                            <option value="2nd Year">2nd Year</option>
+                            <option value="3rd Year" selected>3rd Year</option>
+                            <option value="4th Year / Final">4th Year / Final</option>
+                            <option value="Postgraduate / PhD">Postgraduate / PhD</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Issue Classification -->
+            <div class="space-y-4">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">2. Problem Classification</h3>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300">Problem Category <span class="text-rose-400">*</span></label>
+                        <select name="category" required class="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+                            <option value="Facilities & Infrastructure">🏢 Facilities & Infrastructure</option>
+                            <option value="Hostel & Living">🛏️ Hostel & Living Accommodations</option>
+                            <option value="Cafeteria & Dining">🍽️ Cafeteria & Food Quality</option>
+                            <option value="Academics & Labs">📚 Academics, Library & Labs</option>
+                            <option value="Transportation & Parking">🚌 Transportation & Shuttle Service</option>
+                            <option value="Extracurricular & Sports">⚽ Sports, Gym & Student Clubs</option>
+                            <option value="Health & Safety">🏥 Health, Sanitation & Safety</option>
+                            <option value="General / Other">💬 General Campus Welfare</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300">Urgency Level <span class="text-rose-400">*</span></label>
+                        <select name="urgency" required class="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+                            <option value="Low">🟢 Low (Minor inconvenience / improvement idea)</option>
+                            <option value="Medium" selected>🟡 Medium (Affects routine campus activity)</option>
+                            <option value="High">🟠 High (Impacting multiple students or academics)</option>
+                            <option value="Critical">🔴 Critical (Immediate safety hazard or outage)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300">Specific Location / Venue <span class="text-slate-400 font-normal">(optional)</span></label>
+                    <input type="text" name="location" placeholder="e.g. Central Library 3rd Floor, Hostel Block B Room 204, East Cafeteria" class="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                </div>
+            </div>
+
+            <!-- Problem Details & Student Suggestion -->
+            <div class="space-y-4">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">3. Problem Details & Proposed Solution</h3>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300">Brief Summary Title <span class="text-rose-400">*</span></label>
+                    <input type="text" name="title" required placeholder="e.g. Air conditioning not working in main study hall" class="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300">Detailed Description of the Issue <span class="text-rose-400">*</span></label>
+                    <textarea name="description" rows="4" required placeholder="Please describe what is happening, how long it has been occurring, and how it impacts students..." class="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"></textarea>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-indigo-300">Do you have a suggested solution or idea? <span class="text-slate-400 font-normal">(Help the council formulate the best plan)</span></label>
+                    <textarea name="student_suggestion" rows="2" placeholder="e.g. Adding extra fans in the interim, or adjusting the shuttle bus frequency between 6 PM - 8 PM..." class="w-full mt-1 bg-indigo-950/30 border border-indigo-500/30 rounded-lg px-3 py-2 text-sm text-indigo-100 placeholder-indigo-300/40 focus:outline-none focus:border-indigo-400"></textarea>
+                </div>
+            </div>
+
+            <!-- Submit Button -->
+            <div class="pt-4 border-t border-slate-800 flex items-center justify-between">
+                <span class="text-xs text-slate-400">All submissions are reviewed in council meetings.</span>
+                <button type="submit" class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition-all transform hover:-translate-y-0.5">
+                    Submit Issue to Council →
+                </button>
+            </div>
+        </form>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleStudentFields(isAnon) {
+    const grid = document.getElementById('student-fields-grid');
+    if (isAnon) {
+        grid.classList.add('opacity-40', 'pointer-events-none');
+    } else {
+        grid.classList.remove('opacity-40', 'pointer-events-none');
+    }
+}
+</script>
+{% endblock %}

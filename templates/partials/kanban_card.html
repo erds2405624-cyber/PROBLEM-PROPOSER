@@ -1,0 +1,52 @@
+<div class="kanban-card glass-card p-3 rounded-lg border border-slate-700/60 cursor-grab active:cursor-grabbing hover:border-indigo-500/50 transition-all text-xs" 
+     draggable="true" 
+     data-issue-id="{{ issue.id }}" 
+     data-current-status="{{ issue.status }}">
+    
+    <!-- Card Header: Ticket & Urgency -->
+    <div class="flex items-center justify-between mb-1.5">
+        <span class="font-mono font-bold text-indigo-400 text-[11px]">{{ issue.ticket_id }}</span>
+        
+        {% if issue.urgency == 'Critical' %}
+            <span class="badge-critical px-1.5 py-0.2 rounded text-[10px] font-bold">Critical</span>
+        {% elif issue.urgency == 'High' %}
+            <span class="badge-high px-1.5 py-0.2 rounded text-[10px] font-semibold">High</span>
+        {% elif issue.urgency == 'Medium' %}
+            <span class="badge-medium px-1.5 py-0.2 rounded text-[10px]">Medium</span>
+        {% else %}
+            <span class="badge-low px-1.5 py-0.2 rounded text-[10px]">Low</span>
+        {% endif %}
+    </div>
+
+    <!-- Title -->
+    <h4 class="font-semibold text-slate-100 line-clamp-2 mb-2 text-xs leading-snug">
+        <a href="{{ url_for('issue_detail', issue_id=issue.id) }}" class="hover:text-indigo-300">
+            {{ issue.title }}
+        </a>
+    </h4>
+
+    <!-- Meta: Category & Location -->
+    <div class="text-[11px] text-slate-400 space-y-0.5 mb-2.5">
+        <div class="flex items-center gap-1 text-slate-300">
+            <span>🏷️ {{ issue.category }}</span>
+        </div>
+        {% if issue.location %}
+            <div class="truncate text-slate-400">📍 {{ issue.location }}</div>
+        {% endif %}
+    </div>
+
+    <!-- Footer: Assignment / Date & Action Link -->
+    <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-[11px]">
+        <div class="text-slate-400 truncate max-w-[120px]">
+            {% if issue.assigned_to %}
+                <span class="text-indigo-300 font-medium">👤 {{ issue.assigned_to.split(' ')[0] }}</span>
+            {% else %}
+                <span class="text-slate-500 italic">Unassigned</span>
+            {% endif %}
+        </div>
+
+        <a href="{{ url_for('issue_detail', issue_id=issue.id) }}" class="px-2 py-0.5 rounded bg-indigo-600/60 hover:bg-indigo-600 text-white font-medium text-[10px] transition-colors">
+            Action →
+        </a>
+    </div>
+</div>

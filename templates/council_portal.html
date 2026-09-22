@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Council Workspace - Campus Resolution Portal</title>
+  <script src="/static/vendor/tailwind.js"></script>
+  <link rel="stylesheet" href="/static/vendor/fontawesome.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #0f172a; }</style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+
+  <div>
+    {% include 'navbar.html' %}
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      
+      <!-- Header -->
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
+        <div>
+          <div class="flex items-center space-x-2 mb-1.5">
+            <span class="px-2.5 py-0.5 bg-emerald-50 text-emerald-800 text-xs font-bold rounded-lg border border-emerald-200">
+              Council Chamber
+            </span>
+            <span class="text-slate-400 text-xs font-mono">&bull; 7-Day Deliberation Window</span>
+          </div>
+          <h1 class="text-2xl font-black text-slate-900 tracking-tight">Student Council Solution Workspace</h1>
+          <p class="text-xs text-slate-500 mt-0.5">Review active student grievances and formulate actionable resolution proposals before the deliberation window concludes.</p>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <button onclick="simulateFastForward()" title="Simulate 7 days passing for testing" class="px-3.5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl border border-indigo-200 flex items-center space-x-1.5 transition shadow-sm">
+            <i class="fa-solid fa-forward-fast text-indigo-600"></i>
+            <span>Fast-Forward 7 Days (Demo)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Status Filter Pills & Search -->
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row justify-between items-center gap-3 mb-6">
+        <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+          <button onclick="setCouncilFilter('all')" id="pill-all" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition bg-slate-900 text-white shadow-sm flex items-center space-x-1.5">
+            <span>All Active Grievances</span>
+            <span id="badge-all-count" class="px-1.5 py-0.2 bg-slate-700 text-slate-200 rounded-full text-[10px]">0</span>
+          </button>
+          <button onclick="setCouncilFilter('needs_plan')" id="pill-needs-plan" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center space-x-1.5">
+            <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+            <span>Needs Action Plan</span>
+            <span id="badge-needs-count" class="px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded-full text-[10px]">0</span>
+          </button>
+          <button onclick="setCouncilFilter('has_plan')" id="pill-has-plan" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center space-x-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span>Proposals Submitted</span>
+            <span id="badge-has-count" class="px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded-full text-[10px]">0</span>
+          </button>
+        </div>
+
+        <div class="relative w-full sm:w-72">
+          <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-2.5 text-slate-400 text-xs"></i>
+          <input type="text" id="council-search" oninput="applyCouncilFilters()" placeholder="Search title, student, category..." class="w-full pl-9 pr-3.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+        </div>
+      </div>
+
+      <!-- Active Issues List -->
+      <div id="council-problems-container" class="space-y-6">
+        <div class="text-center py-16 text-slate-400 text-sm">
+          <i class="fa-solid fa-circle-notch fa-spin text-indigo-600 text-lg mb-2"></i>
+          <p>Loading active deliberation issues...</p>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- MODAL: PROPOSE ACTION PLAN -->
+  <div id="propose-modal" style="display: none;" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 animate-fadeIn">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i class="fa-solid fa-lightbulb text-amber-500"></i>
+          <span>Formulate Council Action Plan</span>
+        </h3>
+        <button onclick="closeProposeModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+
+      <div id="modal-problem-header" class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 mb-4 text-xs"></div>
+
+      <form id="propose-form" onsubmit="handleCouncilProposalSubmit(event)" class="space-y-4">
+        <input type="hidden" id="modal-problem-id">
+        <div>
+          <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">Action Plan Details</label>
+          <div class="flex flex-wrap gap-1 mb-2">
+            <span class="text-[10px] font-bold text-slate-400 self-center">Quick Templates:</span>
+            <button type="button" onclick="insertProposalTemplate('Facilities Coordination: Direct campus maintenance staff dispatched within 48 hours.')" class="px-2 py-0.5 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 rounded text-[10px] font-semibold transition border border-slate-200">
+              🛠️ Facilities
+            </button>
+            <button type="button" onclick="insertProposalTemplate('Procurement: Allocate council discretionary budget to purchase replacement equipment.')" class="px-2 py-0.5 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 rounded text-[10px] font-semibold transition border border-slate-200">
+              📦 Procurement
+            </button>
+            <button type="button" onclick="insertProposalTemplate('Policy Update: Submit formal proposal to department head for revised operating hours.')" class="px-2 py-0.5 bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 rounded text-[10px] font-semibold transition border border-slate-200">
+              📜 Policy
+            </button>
+          </div>
+          <textarea id="modal-solution-text" required rows="5" placeholder="Specify practical steps, facilities coordination, resources needed, and target execution schedule..." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"></textarea>
+        </div>
+
+        <div class="flex justify-end space-x-2 pt-2">
+          <button type="button" onclick="closeProposeModal()" class="px-4 py-2 border border-slate-200 text-slate-600 font-semibold text-xs rounded-xl hover:bg-slate-50 transition">Cancel</button>
+          <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-sm transition flex items-center space-x-1.5">
+            <i class="fa-solid fa-paper-plane text-xs"></i>
+            <span>Submit Proposal</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- In-App Floating Toast Notification -->
+  <div id="toast-notification" class="fixed bottom-6 right-6 z-50 transform translate-y-20 opacity-0 transition duration-300 pointer-events-none">
+    <div id="toast-box" class="flex items-center space-x-3 px-5 py-3 rounded-2xl shadow-xl text-white text-xs font-bold bg-slate-900 border border-slate-700">
+      <i id="toast-icon" class="fa-solid fa-circle-check text-emerald-400 text-base"></i>
+      <span id="toast-message">Action plan submitted!</span>
+    </div>
+  </div>
+
+  <footer class="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-400">
+    Campus Issue Resolution Portal &copy; 2026 &bull; Institutional Student Governance System
+  </footer>
+
+  <script src="/static/js/app.js"></script>
+  <script>
+    window.councilProblemsMap = {};
+    let allCouncilProblems = [];
+    let currentFilter = 'all';
+
+    function showToast(message, isError = false) {
+      const toast = document.getElementById('toast-notification');
+      const box = document.getElementById('toast-box');
+      const icon = document.getElementById('toast-icon');
+      const msg = document.getElementById('toast-message');
+
+      msg.innerText = message;
+      if (isError) {
+        box.className = 'flex items-center space-x-3 px-5 py-3 rounded-2xl shadow-xl text-white text-xs font-bold bg-rose-900 border border-rose-700';
+        icon.className = 'fa-solid fa-circle-exclamation text-rose-300 text-base';
+      } else {
+        box.className = 'flex items-center space-x-3 px-5 py-3 rounded-2xl shadow-xl text-white text-xs font-bold bg-slate-900 border border-emerald-500/40';
+        icon.className = 'fa-solid fa-circle-check text-emerald-400 text-base';
+      }
+
+      toast.classList.remove('translate-y-20', 'opacity-0', 'pointer-events-none');
+      setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
+      }, 3500);
+    }
+
+    function setCouncilFilter(filter) {
+      currentFilter = filter;
+      const pills = ['all', 'needs_plan', 'has_plan'];
+      pills.forEach(p => {
+        const btn = document.getElementById(`pill-${p.replace('_', '-')}`);
+        if (btn) {
+          if (p === filter) {
+            btn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold transition bg-slate-900 text-white shadow-sm flex items-center space-x-1.5';
+          } else {
+            btn.className = 'px-3.5 py-1.5 rounded-xl text-xs font-bold transition text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center space-x-1.5';
+          }
+        }
+      });
+      applyCouncilFilters();
+    }
+
+    function applyCouncilFilters() {
+      const query = (document.getElementById('council-search')?.value || '').trim().toLowerCase();
+      let filtered = allCouncilProblems;
+
+      if (currentFilter === 'needs_plan') {
+        filtered = filtered.filter(p => (p.solutions || []).length === 0);
+      } else if (currentFilter === 'has_plan') {
+        filtered = filtered.filter(p => (p.solutions || []).length > 0);
+      }
+
+      if (query) {
+        filtered = filtered.filter(p => 
+          (p.title && p.title.toLowerCase().includes(query)) ||
+          (p.description && p.description.toLowerCase().includes(query)) ||
+          (p.id && p.id.toLowerCase().includes(query)) ||
+          (p.category && p.category.toLowerCase().includes(query)) ||
+          (p.student_name && p.student_name.toLowerCase().includes(query))
+        );
+      }
+
+      renderCouncilCards(filtered);
+    }
+
+    async function loadCouncilWorkspace() {
+      try {
+        const res = await fetch('/api/problems?status=OPEN');
+        allCouncilProblems = await res.json();
+        
+        // Update counts
+        const allCount = allCouncilProblems.length;
+        const needsCount = allCouncilProblems.filter(p => (p.solutions || []).length === 0).length;
+        const hasCount = allCouncilProblems.filter(p => (p.solutions || []).length > 0).length;
+
+        document.getElementById('badge-all-count').innerText = allCount;
+        document.getElementById('badge-needs-count').innerText = needsCount;
+        document.getElementById('badge-has-count').innerText = hasCount;
+
+        applyCouncilFilters();
+      } catch (err) {
+        console.error(err);
+        showToast('Error loading open grievances.', true);
+      }
+    }
+
+    function renderCouncilCards(problems) {
+      const container = document.getElementById('council-problems-container');
+      container.innerHTML = '';
+      window.councilProblemsMap = {};
+
+      if (problems.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-20 bg-white rounded-3xl border border-slate-200 shadow-sm p-8">
+            <div class="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto text-xl mb-3 border border-slate-200">
+              <i class="fa-solid fa-circle-check text-emerald-500 text-2xl"></i>
+            </div>
+            <h3 class="font-extrabold text-slate-800 text-base">No Open Grievances Found</h3>
+            <p class="text-xs text-slate-400 mt-1 max-w-sm mx-auto">No student grievances currently match your filter criteria.</p>
+          </div>
+        `;
+        return;
+      }
+
+      problems.forEach(p => {
+        window.councilProblemsMap[p.id] = p;
+
+        let solutionsListHtml = (p.solutions || []).map(s => `
+          <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs mb-2">
+            <div class="flex justify-between items-center mb-1.5">
+              <span class="font-bold text-slate-900">${s.member_name || 'Council Member'} <span class="text-slate-400 font-normal">(${s.member_role || 'Council'})</span></span>
+              <span class="text-slate-400 font-mono text-[11px]">${s.submitted_at || ''}</span>
+            </div>
+            <p class="text-slate-700 leading-relaxed bg-white p-2.5 rounded-lg border border-slate-100">${s.solution_text}</p>
+          </div>
+        `).join('');
+
+        container.innerHTML += `
+          <div class="bg-white border border-slate-200 rounded-3xl p-6 sm:p-7 shadow-sm">
+            <div class="flex flex-wrap justify-between items-center gap-2 mb-3 pb-3 border-b border-slate-100">
+              <div class="flex items-center space-x-2">
+                <span class="px-2.5 py-0.5 bg-slate-100 text-slate-700 text-xs font-bold rounded-lg">${p.category}</span>
+                <span class="font-mono text-xs text-indigo-600 font-bold bg-indigo-50 px-2 py-0.5 rounded">${p.id}</span>
+              </div>
+              <div class="countdown-badge text-xs font-mono font-bold px-3 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl flex items-center space-x-1" data-deadline="${p.deadline}">
+                <i class="fa-solid fa-clock text-rose-500"></i>
+                <span class="timer-text">Calculating...</span>
+              </div>
+            </div>
+
+            <h3 class="text-base font-bold text-slate-900 mb-1.5">${p.title}</h3>
+            <p class="text-xs text-slate-600 bg-slate-50 p-4 rounded-2xl border border-slate-100 mb-4 leading-relaxed">${p.description}</p>
+
+            <div class="flex justify-between items-center text-[11px] text-slate-400 pb-3 border-b border-slate-100 mb-4">
+              <span>Reported by: <strong class="text-slate-700">${p.student_name || 'Anonymous Student'}</strong> (${p.student_email || ''})</span>
+              <span>Submitted: ${p.created_at}</span>
+            </div>
+
+            <div class="flex justify-between items-center mb-3">
+              <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <i class="fa-solid fa-list-check text-indigo-600"></i>
+                <span>Council Proposals (${(p.solutions || []).length})</span>
+              </h4>
+              <button onclick="openProposeModal('${p.id}')" class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition flex items-center space-x-1.5 shadow-sm">
+                <i class="fa-solid fa-plus text-xs"></i>
+                <span>Submit Action Plan</span>
+              </button>
+            </div>
+
+            <div class="space-y-2">
+              ${solutionsListHtml || '<p class="text-xs text-slate-400 italic py-3 bg-slate-50 rounded-xl text-center">No council action plans submitted yet. Be the first to propose a resolution!</p>'}
+            </div>
+          </div>
+        `;
+      });
+
+      updateCountdowns();
+    }
+
+    function insertProposalTemplate(templateText) {
+      const textarea = document.getElementById('modal-solution-text');
+      if (textarea) {
+        if (textarea.value.trim() === '') {
+          textarea.value = templateText;
+        } else {
+          textarea.value += '\n' + templateText;
+        }
+        textarea.focus();
+      }
+    }
+
+    function openProposeModal(id) {
+      const p = window.councilProblemsMap[id] || {};
+      document.getElementById('modal-problem-id').value = id;
+      document.getElementById('modal-problem-header').innerHTML = `
+        <span class="font-mono font-bold text-indigo-600 text-xs">${id}</span>
+        <div class="font-bold text-slate-800 text-sm mt-0.5">${p.title || ''}</div>
+      `;
+      document.getElementById('propose-modal').style.display = 'flex';
+      document.getElementById('modal-solution-text').focus();
+    }
+
+    function closeProposeModal() {
+      document.getElementById('propose-modal').style.display = 'none';
+      document.getElementById('propose-form').reset();
+    }
+
+    document.getElementById('propose-modal').addEventListener('click', function(e) {
+      if (e.target === this) closeProposeModal();
+    });
+
+    async function handleCouncilProposalSubmit(e) {
+      e.preventDefault();
+      const problemId = document.getElementById('modal-problem-id').value;
+      const text = document.getElementById('modal-solution-text').value.trim();
+
+      try {
+        const res = await fetch(`/api/problems/${problemId}/solutions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ solution_text: text, member_role: 'Council Lead' })
+        });
+        const data = await res.json();
+        if (data.success) {
+          closeProposeModal();
+          showToast('Council action plan submitted successfully!');
+          loadCouncilWorkspace();
+        } else {
+          showToast(data.error || 'Failed to submit action plan.', true);
+        }
+      } catch (err) {
+        showToast('Network error while submitting proposal.', true);
+      }
+    }
+
+    loadCouncilWorkspace();
+  </script>
+</body>
+</html>

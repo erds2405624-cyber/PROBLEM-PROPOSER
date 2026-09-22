@@ -1,0 +1,132 @@
+{% extends 'base.html' %}
+
+{% block title %}Kanban Workflow - CampusVoice{% endblock %}
+
+{% block content %}
+<div class="space-y-4">
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+            <h1 class="text-2xl font-extrabold text-white tracking-tight flex items-center gap-2">
+                <span>📋 Issue Resolution Kanban Board</span>
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-400 mt-0.5">
+                Drag cards across columns or use quick actions to advance issues through the council resolution pipeline.
+            </p>
+        </div>
+        <div class="flex items-center gap-2">
+            <a href="{{ url_for('dashboard') }}" class="inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors">
+                ← List View
+            </a>
+            <button onclick="triggerSimulatedSubmission()" class="inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-lg text-indigo-300 bg-indigo-950/60 hover:bg-indigo-900 border border-indigo-500/40 transition-colors">
+                ⚡ Simulate Google Form
+            </button>
+        </div>
+    </div>
+
+    <!-- Kanban Columns Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 items-start overflow-x-auto pb-4">
+        
+        <!-- Column 1: Submitted -->
+        <div class="kanban-column bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 flex flex-col transition-colors" data-status="Submitted">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+                    <h3 class="font-bold text-xs uppercase tracking-wider text-slate-200">1. Submitted</h3>
+                </div>
+                <span class="kanban-count-badge px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-xs font-bold">
+                    {{ columns['Submitted']|length }}
+                </span>
+            </div>
+            
+            <div class="kanban-cards-container space-y-3 flex-grow">
+                {% for issue in columns['Submitted'] %}
+                    {% include 'partials/kanban_card.html' %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Column 2: Under Review -->
+        <div class="kanban-column bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 flex flex-col transition-colors" data-status="Under Review">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                    <h3 class="font-bold text-xs uppercase tracking-wider text-slate-200">2. Under Review</h3>
+                </div>
+                <span class="kanban-count-badge px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold">
+                    {{ columns['Under Review']|length }}
+                </span>
+            </div>
+            
+            <div class="kanban-cards-container space-y-3 flex-grow">
+                {% for issue in columns['Under Review'] %}
+                    {% include 'partials/kanban_card.html' %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Column 3: Solution Formulated -->
+        <div class="kanban-column bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 flex flex-col transition-colors" data-status="Solution Formulated">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-indigo-500"></span>
+                    <h3 class="font-bold text-xs uppercase tracking-wider text-slate-200">3. Solution Ready</h3>
+                </div>
+                <span class="kanban-count-badge px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-bold">
+                    {{ columns['Solution Formulated']|length }}
+                </span>
+            </div>
+            
+            <div class="kanban-cards-container space-y-3 flex-grow">
+                {% for issue in columns['Solution Formulated'] %}
+                    {% include 'partials/kanban_card.html' %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Column 4: In Progress -->
+        <div class="kanban-column bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 flex flex-col transition-colors" data-status="In Progress">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-purple-500"></span>
+                    <h3 class="font-bold text-xs uppercase tracking-wider text-slate-200">4. In Progress</h3>
+                </div>
+                <span class="kanban-count-badge px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-xs font-bold">
+                    {{ columns['In Progress']|length }}
+                </span>
+            </div>
+            
+            <div class="kanban-cards-container space-y-3 flex-grow">
+                {% for issue in columns['In Progress'] %}
+                    {% include 'partials/kanban_card.html' %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Column 5: Resolved -->
+        <div class="kanban-column bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 flex flex-col transition-colors" data-status="Resolved">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800 mb-3">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                    <h3 class="font-bold text-xs uppercase tracking-wider text-slate-200">5. Resolved</h3>
+                </div>
+                <span class="kanban-count-badge px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold">
+                    {{ columns['Resolved']|length }}
+                </span>
+            </div>
+            
+            <div class="kanban-cards-container space-y-3 flex-grow">
+                {% for issue in columns['Resolved'] %}
+                    {% include 'partials/kanban_card.html' %}
+                {% endfor %}
+            </div>
+        </div>
+
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/kanban.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

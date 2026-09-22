@@ -1,0 +1,86 @@
+<header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-40 shadow-lg">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="flex flex-col sm:flex-row justify-between items-center py-2.5 sm:h-16 gap-3 sm:gap-0">
+      
+      <!-- Brand / Logo (Clicking takes user to Status Board) -->
+      <a href="/" title="Go to Campus Status Board" class="flex items-center space-x-3 group">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-lg shadow-md group-hover:bg-indigo-500 transition">
+          <i class="fa-solid fa-building-columns"></i>
+        </div>
+        <div>
+          <div class="text-base font-bold text-white tracking-tight group-hover:text-indigo-300 transition flex items-center gap-2">
+            <span>Campus Resolution Portal</span>
+            <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-slate-800 text-indigo-300 border border-slate-700">{{ user.role }}</span>
+          </div>
+          <p class="text-[11px] text-slate-400 font-medium leading-none">Student Governance & Faculty Oversight</p>
+        </div>
+      </a>
+
+      <!-- Prominent Top Navigation Buttons -->
+      <nav class="flex items-center space-x-2 bg-slate-950/70 p-1.5 rounded-2xl border border-slate-800">
+        
+        <!-- 1. Campus Status Board (Visible to All) -->
+        <a href="/" class="px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 {% if active_page == 'overview' %}bg-indigo-600 text-white shadow-md{% else %}text-slate-300 hover:text-white hover:bg-slate-800{% endif %}">
+          <i class="fa-solid fa-list-check text-xs"></i>
+          <span>Status Board</span>
+        </a>
+
+        <!-- 2. Role-Specific Purpose Window -->
+        {% if user.role == 'Student' %}
+        <a href="/student" class="px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 {% if active_page == 'student' %}bg-indigo-600 text-white shadow-md{% else %}text-slate-300 hover:text-white hover:bg-slate-800{% endif %}">
+          <i class="fa-solid fa-pen-to-square text-xs text-indigo-400"></i>
+          <span>Problem Proposer</span>
+        </a>
+        {% elif user.role == 'Council' %}
+        <a href="/council" class="px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 {% if active_page == 'council' %}bg-emerald-600 text-white shadow-md{% else %}text-slate-300 hover:text-white hover:bg-slate-800{% endif %}">
+          <i class="fa-solid fa-lightbulb text-xs text-amber-400"></i>
+          <span>Solution Proposer</span>
+        </a>
+        {% elif user.role == 'Teacher' %}
+        <a href="/teacher" class="px-4 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-2 {% if active_page == 'teacher' %}bg-rose-600 text-white shadow-md{% else %}text-slate-300 hover:text-white hover:bg-slate-800{% endif %}">
+          <i class="fa-solid fa-stamp text-xs text-rose-300"></i>
+          <span>Faculty Review Hub</span>
+        </a>
+        {% elif user.role == 'Admin' %}
+        <a href="/student" class="px-3 py-1.5 rounded-lg text-xs font-bold transition {% if active_page == 'student' %}bg-indigo-600 text-white{% else %}text-slate-300 hover:bg-slate-800{% endif %}">
+          Problem Proposer
+        </a>
+        <a href="/council" class="px-3 py-1.5 rounded-lg text-xs font-bold transition {% if active_page == 'council' %}bg-emerald-600 text-white{% else %}text-slate-300 hover:bg-slate-800{% endif %}">
+          Solution Proposer
+        </a>
+        <a href="/teacher" class="px-3 py-1.5 rounded-lg text-xs font-bold transition {% if active_page == 'teacher' %}bg-rose-600 text-white{% else %}text-slate-300 hover:bg-slate-800{% endif %}">
+          Faculty Hub
+        </a>
+        {% endif %}
+
+      </nav>
+
+      <!-- User Profile & Sign Out Button -->
+      <div class="flex items-center space-x-3">
+        {% if user %}
+        <div class="flex items-center space-x-2.5 bg-slate-800/90 py-1.5 px-3 rounded-xl border border-slate-700 text-left">
+          <img src="{{ user.avatar or 'https://ui-avatars.com/api/?name=User' }}" 
+               alt="{{ user.name }}"
+               referrerpolicy="no-referrer"
+               onerror="this.src='https://ui-avatars.com/api/?name={{ user.name | urlencode }}&background=6366f1&color=fff'"
+               class="w-7 h-7 rounded-full object-cover border border-slate-600 bg-slate-700">
+          <div class="hidden md:block">
+            <div class="text-xs font-bold text-white leading-tight">{{ user.name }}</div>
+            <span class="text-[10px] font-bold text-indigo-300">{{ user.email }}</span>
+          </div>
+        </div>
+
+        <button onclick="handleSignOut()" title="Sign Out of Session" class="px-3 py-2 bg-slate-800 hover:bg-rose-600/20 text-slate-300 hover:text-rose-400 border border-slate-700 hover:border-rose-500/40 rounded-xl transition flex items-center space-x-1.5 text-xs font-semibold">
+          <i class="fa-solid fa-arrow-right-from-bracket"></i>
+          <span class="hidden sm:inline">Sign Out</span>
+        </button>
+        {% else %}
+        <a href="/login" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition">
+          Sign In
+        </a>
+        {% endif %}
+      </div>
+
+    </div>
+  </div>
+</header>

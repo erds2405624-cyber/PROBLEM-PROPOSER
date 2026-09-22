@@ -1,0 +1,162 @@
+{% extends 'base.html' %}
+
+{% block title %}Track Issue Status - CampusVoice{% endblock %}
+
+{% block content %}
+<div class="max-w-3xl mx-auto space-y-6">
+
+    <!-- Header & Search Box -->
+    <div class="text-center space-y-3">
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            🔍 Track Your Problem Report Status
+        </h1>
+        <p class="text-sm text-slate-400 max-w-md mx-auto">
+            Enter your Tracking Ticket ID (e.g. <span class="font-mono text-indigo-400 font-semibold">CV-2026-0001</span>) to see the Student Council's adopted solutions and resolution progress.
+        </p>
+
+        <!-- Search Bar -->
+        <form action="{{ url_for('track_issue') }}" method="GET" class="max-w-md mx-auto flex items-center gap-2 pt-2">
+            <input type="text" name="ticket_id" value="{{ ticket_id }}" required placeholder="Enter Ticket ID (e.g. CV-2026-0001)" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-indigo-500 shadow-inner">
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-md shadow-indigo-600/20 transition-all flex-shrink-0">
+                Track Status
+            </button>
+        </form>
+    </div>
+
+    {% if searched %}
+        {% if issue %}
+            <!-- Issue Status Detail Card -->
+            <div class="glass-panel p-6 sm:p-8 rounded-2xl border border-slate-800 space-y-6 shadow-xl">
+                
+                <!-- Ticket Header -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-mono text-sm font-bold text-indigo-400 bg-indigo-950/60 px-3 py-1 rounded-lg border border-indigo-500/30">
+                                {{ issue.ticket_id }}
+                            </span>
+                            <span class="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 text-xs">
+                                🏷️ {{ issue.category }}
+                            </span>
+                        </div>
+                        <h2 class="text-xl font-bold text-white mt-2">{{ issue.title }}</h2>
+                    </div>
+
+                    <div class="text-right sm:text-right">
+                        {% if issue.status == 'Resolved' %}
+                            <span class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                                ✓ Resolved
+                            </span>
+                        {% elif issue.status == 'In Progress' %}
+                            <span class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                                ⚙ In Progress
+                            </span>
+                        {% elif issue.status == 'Solution Formulated' %}
+                            <span class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                                💡 Solution Formulated
+                            </span>
+                        {% elif issue.status == 'Under Review' %}
+                            <span class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                                🔍 Under Review
+                            </span>
+                        {% else %}
+                            <span class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40">
+                                📥 Submitted
+                            </span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- Resolution Stepper Pipeline -->
+                <div class="py-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-4">Live Resolution Stage</h3>
+                    
+                    {% set stages = ['Submitted', 'Under Review', 'Solution Formulated', 'In Progress', 'Resolved'] %}
+                    {% set current_idx = 0 %}
+                    {% if issue.status == 'Under Review' %}{% set current_idx = 1 %}
+                    {% elif issue.status == 'Solution Formulated' %}{% set current_idx = 2 %}
+                    {% elif issue.status == 'In Progress' %}{% set current_idx = 3 %}
+                    {% elif issue.status == 'Resolved' %}{% set current_idx = 4 %}
+                    {% endif %}
+
+                    <div class="grid grid-cols-5 gap-2 text-center text-xs">
+                        {% for stage in stages %}
+                            {% set loop_idx = loop.index0 %}
+                            <div class="flex flex-col items-center space-y-1.5">
+                                <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs transition-all {% if loop_idx < current_idx %}bg-emerald-600 text-white{% elif loop_idx == current_idx %}bg-indigo-600 text-white ring-4 ring-indigo-500/30{% else %}bg-slate-800 text-slate-500{% endif %}">
+                                    {% if loop_idx < current_idx %}✓{% else %}{{ loop.index }}{% endif %}
+                                </div>
+                                <span class="text-[11px] font-medium hidden sm:block {% if loop_idx <= current_idx %}text-slate-200{% else %}text-slate-500{% endif %}">
+                                    {{ stage }}
+                                </span>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <!-- Council's Official Preferable Solution Box -->
+                {% if issue.solutions %}
+                    {% set official_sol = issue.solutions[0] %}
+                    <div class="p-5 rounded-xl bg-gradient-to-br from-indigo-950/50 via-slate-900 to-slate-900 border border-indigo-500/40 space-y-3">
+                        <div class="flex items-center justify-between pb-2 border-b border-indigo-500/20">
+                            <span class="text-xs font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+                                ⭐ Student Council's Official Action Plan
+                            </span>
+                            {% if official_sol.target_completion_date %}
+                                <span class="text-xs text-slate-300 font-medium">
+                                    Target Resolution: <span class="text-indigo-300">{{ official_sol.target_completion_date }}</span>
+                                </span>
+                            {% endif %}
+                        </div>
+
+                        <h4 class="font-bold text-base text-white">{{ official_sol.title }}</h4>
+                        
+                        <div class="text-xs text-slate-200 whitespace-pre-line leading-relaxed bg-slate-950/50 p-3.5 rounded-lg border border-slate-800">
+                            {{ official_sol.action_plan }}
+                        </div>
+
+                        <div class="text-[11px] text-slate-400 flex items-center justify-between pt-1">
+                            <span>Assigned Lead: <strong class="text-slate-200">{{ issue.assigned_to or official_sol.author_name }}</strong> ({{ issue.assigned_committee }})</span>
+                            <span class="text-indigo-400">👍 Endorsed by {{ official_sol.votes_count }} council members</span>
+                        </div>
+                    </div>
+                {% else %}
+                    <div class="p-4 rounded-xl bg-slate-900/60 border border-slate-800 text-center space-y-1">
+                        <p class="text-xs font-medium text-slate-300">Council Deliberation in Progress</p>
+                        <p class="text-[11px] text-slate-500">The Student Council committee has received your ticket and is preparing the official action plan.</p>
+                    </div>
+                {% endif %}
+
+                <!-- Public Updates Log -->
+                {% if issue.comments %}
+                <div class="space-y-3 pt-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Public Status Announcements</h3>
+                    <div class="space-y-2">
+                        {% for comment in issue.comments %}
+                        <div class="p-3 rounded-lg bg-slate-900/60 border border-slate-800 text-xs space-y-1">
+                            <div class="flex items-center justify-between text-[11px] text-slate-400">
+                                <span class="font-semibold text-slate-300">{{ comment.author_name }} ({{ comment.author_role }})</span>
+                                <span>{{ comment.created_at }}</span>
+                            </div>
+                            <p class="text-slate-200">{{ comment.comment_text }}</p>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+
+            </div>
+        {% else %}
+            <!-- Not Found State -->
+            <div class="glass-panel p-8 rounded-2xl border border-slate-800 text-center space-y-3">
+                <div class="text-3xl">⚠️</div>
+                <h3 class="text-base font-bold text-white">Ticket Not Found</h3>
+                <p class="text-xs text-slate-400 max-w-sm mx-auto">
+                    We could not find any problem report matching <span class="font-mono font-semibold text-slate-200">"{{ ticket_id }}"</span>. Please check your Ticket ID and try again.
+                </p>
+            </div>
+        {% endif %}
+    {% endif %}
+
+</div>
+{% endblock %}

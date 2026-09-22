@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Grievance Portal - Campus Resolution System</title>
+  <script src="/static/vendor/tailwind.js"></script>
+  <link rel="stylesheet" href="/static/vendor/fontawesome.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>body { font-family: 'Inter', sans-serif; background-color: #f8fafc; color: #0f172a; }</style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+
+  <div>
+    {% include 'navbar.html' %}
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      
+      <!-- Page Header -->
+      <div class="mb-8">
+        <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Student Grievance & Request Portal</h1>
+        <p class="text-sm text-slate-500 mt-1">Submit institutional issues and monitor council resolution progress.</p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        
+        <!-- Left: Issue Submission Form (5 cols) -->
+        <div class="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+          <h2 class="text-base font-bold text-slate-900 mb-1 flex items-center space-x-2">
+            <i class="fa-solid fa-pen-to-square text-indigo-600"></i>
+            <span>Report a Campus Issue</span>
+          </h2>
+          <p class="text-xs text-slate-500 mb-5">Once submitted, the student council is given a 7-day deliberation window to propose an action plan.</p>
+
+          <form id="student-report-form" onsubmit="handleStudentSubmit(event)" class="space-y-4">
+            <div id="student-prefill-banner" class="hidden p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 flex justify-between items-center mb-3">
+              <div>
+                <div class="font-bold flex items-center gap-1.5">
+                  <i class="fa-solid fa-user-graduate text-indigo-600"></i>
+                  <span id="prefill-name"></span>
+                </div>
+                <span class="text-slate-500 font-mono block text-[11px]" id="prefill-email"></span>
+              </div>
+              <button type="button" onclick="clearStudentPrefill()" class="text-xs text-indigo-600 hover:text-indigo-800 font-bold px-2 py-1 rounded hover:bg-indigo-100 transition">Clear</button>
+            </div>
+
+            <div>
+              <div class="mb-1">
+                <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider">Issue Title</label>
+              </div>
+              <input type="text" id="stu-title" required placeholder="e.g., Inoperative Projector in Lecture Hall 2" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Category</label>
+              <select id="stu-category" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white">
+                <option value="Infrastructure & Maintenance">Infrastructure & Maintenance</option>
+                <option value="Library & Academics">Library & Academics</option>
+                <option value="Sports & Facilities">Sports & Facilities</option>
+                <option value="Dining & Cafeteria">Dining & Cafeteria</option>
+                <option value="Student Welfare">Student Welfare</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">Detailed Description</label>
+              <textarea id="stu-desc" required rows="4" placeholder="Explain what is broken, location details, and how it impacts students..." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"></textarea>
+            </div>
+
+            <button type="submit" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-sm transition flex items-center justify-center space-x-2">
+              <i class="fa-solid fa-paper-plane text-xs"></i>
+              <span>Submit Issue to Student Council</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- Right: My Submitted Issues Tracker (7 cols) -->
+        <div class="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+          <div class="flex justify-between items-center mb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">My Reported Issues</h2>
+              <p class="text-xs text-slate-500">Track status and review faculty-approved resolutions.</p>
+            </div>
+            <button onclick="loadMyIssues()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg font-semibold transition">
+              <i class="fa-solid fa-arrows-rotate mr-1"></i> Refresh
+            </button>
+          </div>
+
+          <!-- Issues List Container -->
+          <div id="my-issues-container" class="space-y-4">
+            <div class="text-center py-12 text-slate-400 text-sm">Loading your issues...</div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+  <footer class="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-400">
+    Campus Issue Resolution Portal &copy; 2026 &bull; Institutional Student Governance System
+  </footer>
+
+  <script src="/static/js/app.js"></script>
+  <script>
+    async function loadMyIssues() {
+      try {
+        const res = await fetch('/api/problems?student_email={{ user.email }}');
+        const problems = await res.json();
+        const container = document.getElementById('my-issues-container');
+        container.innerHTML = '';
+
+        if (problems.length === 0) {
+          container.innerHTML = '<div class="text-center py-12 bg-slate-50 rounded-xl border border-slate-100 text-slate-400 text-sm">You have not submitted any issues yet.</div>';
+          return;
+        }
+
+        problems.forEach(p => {
+          let statusBadge = '';
+          if (p.status === 'OPEN') {
+            statusBadge = '<span class="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-xs font-semibold rounded-lg border border-emerald-200">Open &bull; Council Deliberating</span>';
+          } else if (p.status === 'UNDER_REVIEW') {
+            statusBadge = '<span class="px-2.5 py-1 bg-amber-50 text-amber-700 text-xs font-semibold rounded-lg border border-amber-200">7-Day Window Ended &bull; Faculty Review</span>';
+          } else {
+            statusBadge = '<span class="px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-semibold rounded-lg border border-indigo-200">Resolved &bull; Solution Approved</span>';
+          }
+
+          let approvedHtml = '';
+          if (p.status === 'RESOLVED' && p.approved_solution) {
+            approvedHtml = `
+              <div class="mt-3 bg-emerald-50/80 border border-emerald-200 rounded-xl p-4">
+                <div class="text-xs font-bold text-emerald-900 uppercase tracking-wider mb-1 flex items-center space-x-1.5">
+                  <i class="fa-solid fa-circle-check text-emerald-600"></i>
+                  <span>Approved Council Action Plan ${p.teacher_name ? `(Approved by ${p.teacher_name})` : ''}</span>
+                </div>
+                <p class="text-xs font-semibold text-slate-700 mb-1">Proposed by ${p.approved_solution.member_name || 'Council Member'} (${p.approved_solution.member_role || 'Council'}):</p>
+                <p class="text-xs text-slate-800 bg-white p-3 rounded-lg border border-emerald-100 leading-relaxed">${p.approved_solution.solution_text}</p>
+                ${p.teacher_summary ? `<p class="mt-2 text-xs text-emerald-800"><strong>Faculty Note:</strong> ${p.teacher_summary}</p>` : ''}
+              </div>
+            `;
+          }
+
+          container.innerHTML += `
+            <div class="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+              <div class="flex justify-between items-start gap-2 mb-2">
+                <div>
+                  <span class="text-xs font-mono font-semibold text-slate-400">${p.id}</span>
+                  <h3 class="text-sm font-bold text-slate-900 mt-0.5">${p.title}</h3>
+                </div>
+                <div>${statusBadge}</div>
+              </div>
+              <p class="text-xs text-slate-600 leading-relaxed bg-white p-3 rounded-lg border border-slate-100 mb-2">${p.description}</p>
+              <div class="flex justify-between items-center text-[11px] text-slate-400">
+                <span>Category: <strong>${p.category}</strong></span>
+                <span>Submitted: ${p.created_at}</span>
+              </div>
+              ${approvedHtml}
+            </div>
+          `;
+        });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    let prefilledStudent = null;
+
+    function checkPrefill() {
+      const params = new URLSearchParams(window.location.search);
+      const name = params.get('student_name');
+      const email = params.get('student_email');
+      if (name) {
+        prefilledStudent = { name, email };
+        document.getElementById('prefill-name').textContent = name;
+        document.getElementById('prefill-email').textContent = email || '';
+        document.getElementById('student-prefill-banner').classList.remove('hidden');
+      }
+    }
+
+    function clearStudentPrefill() {
+      prefilledStudent = null;
+      document.getElementById('student-prefill-banner').classList.add('hidden');
+    }
+
+    async function handleStudentSubmit(e) {
+      e.preventDefault();
+      const title = document.getElementById('stu-title').value.trim();
+      const category = document.getElementById('stu-category').value;
+      const desc = document.getElementById('stu-desc').value.trim();
+
+      const payload = { 
+        title: title, 
+        category: category, 
+        description: desc,
+        student_name: prefilledStudent ? prefilledStudent.name : '{{ user.name or "Student" }}',
+        student_email: prefilledStudent ? prefilledStudent.email : '{{ user.email or "" }}'
+      };
+
+      try {
+        const res = await fetch('/api/problems', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.success) {
+          alert('Issue submitted successfully. Student Council deliberation window has started.');
+          document.getElementById('student-report-form').reset();
+          clearStudentPrefill();
+          loadMyIssues();
+        } else {
+          alert(data.error || 'Submission failed');
+        }
+      } catch (err) {
+        alert('Network error while reporting issue.');
+      }
+    }
+
+    checkPrefill();
+    loadMyIssues();
+  </script>
+</body>
+</html>

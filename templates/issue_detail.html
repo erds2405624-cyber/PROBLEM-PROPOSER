@@ -1,0 +1,416 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ issue.ticket_id }} - {{ issue.title }} - CampusVoice{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+    <!-- Back Navigation & Breadcrumb -->
+    <div class="flex items-center justify-between">
+        <a href="{{ url_for('dashboard') }}" class="inline-flex items-center text-xs font-semibold text-slate-400 hover:text-white transition-colors">
+            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+            Back to Dashboard
+        </a>
+        <div class="flex items-center gap-2">
+            <span class="text-xs text-slate-400 font-mono">{{ issue.ticket_id }}</span>
+            <span class="text-slate-600">•</span>
+            <span class="text-xs text-slate-400">{{ issue.source }}</span>
+        </div>
+    </div>
+
+    <!-- Main Problem Header Card -->
+    <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+            <div class="space-y-2 flex-grow">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <span class="font-mono text-sm font-bold text-indigo-400 bg-indigo-950/60 px-2.5 py-1 rounded-lg border border-indigo-500/30">
+                        {{ issue.ticket_id }}
+                    </span>
+
+                    <!-- Urgency Badge -->
+                    {% if issue.urgency == 'Critical' %}
+                        <span class="badge-critical px-2.5 py-0.5 rounded-full font-bold text-xs">🚨 Critical Priority</span>
+                    {% elif issue.urgency == 'High' %}
+                        <span class="badge-high px-2.5 py-0.5 rounded-full font-semibold text-xs">⚠️ High Priority</span>
+                    {% elif issue.urgency == 'Medium' %}
+                        <span class="badge-medium px-2.5 py-0.5 rounded-full font-medium text-xs">Medium Priority</span>
+                    {% else %}
+                        <span class="badge-low px-2.5 py-0.5 rounded-full font-medium text-xs">Low Priority</span>
+                    {% endif %}
+
+                    <!-- Category Badge -->
+                    <span class="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 text-xs border border-slate-700">
+                        🏷️ {{ issue.category }}
+                    </span>
+
+                    <!-- Status Badge -->
+                    {% if issue.status == 'Resolved' %}
+                        <span class="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                            ✓ Status: Resolved
+                        </span>
+                    {% elif issue.status == 'In Progress' %}
+                        <span class="px-3 py-1 rounded-full text-xs font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                            ⚙ Status: In Progress
+                        </span>
+                    {% elif issue.status == 'Solution Formulated' %}
+                        <span class="px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                            💡 Status: Solution Formulated
+                        </span>
+                    {% elif issue.status == 'Under Review' %}
+                        <span class="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                            🔍 Status: Under Review
+                        </span>
+                    {% else %}
+                        <span class="px-3 py-1 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-500/40">
+                            📥 Status: Submitted (New)
+                        </span>
+                    {% endif %}
+                </div>
+
+                <h1 class="text-xl sm:text-2xl font-bold text-white mt-2 leading-tight">
+                    {{ issue.title }}
+                </h1>
+            </div>
+
+            <!-- Fast Status Update Dropdown -->
+            <div class="flex-shrink-0 bg-slate-900/90 p-3 rounded-xl border border-slate-800">
+                <form action="{{ url_for('api_update_status', issue_id=issue.id) }}" method="POST" class="flex flex-col gap-2">
+                    <label class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Advance Workflow Status</label>
+                    <div class="flex items-center gap-2">
+                        <select name="status" class="bg-slate-800 border border-slate-700 text-xs rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-indigo-500">
+                            <option value="Submitted" {% if issue.status == 'Submitted' %}selected{% endif %}>Submitted</option>
+                            <option value="Under Review" {% if issue.status == 'Under Review' %}selected{% endif %}>Under Review</option>
+                            <option value="Solution Formulated" {% if issue.status == 'Solution Formulated' %}selected{% endif %}>Solution Formulated</option>
+                            <option value="In Progress" {% if issue.status == 'In Progress' %}selected{% endif %}>In Progress</option>
+                            <option value="Resolved" {% if issue.status == 'Resolved' %}selected{% endif %}>Resolved</option>
+                        </select>
+                        <button type="submit" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors">
+                            Update
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Problem Description & Student Input -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-800/80">
+            <!-- Left 2 Cols: Details -->
+            <div class="md:col-span-2 space-y-3">
+                <div>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Problem Description</h3>
+                    <p class="mt-1 text-sm text-slate-200 leading-relaxed bg-slate-900/60 p-3.5 rounded-xl border border-slate-800">
+                        {{ issue.description }}
+                    </p>
+                </div>
+
+                {% if issue.student_suggestion %}
+                <div>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
+                        <span>💡 Student's Proposed Suggestion</span>
+                    </h3>
+                    <p class="mt-1 text-xs text-indigo-200/90 leading-relaxed bg-indigo-950/30 p-3 rounded-xl border border-indigo-500/20">
+                        {{ issue.student_suggestion }}
+                    </p>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Right 1 Col: Reporter & Location Meta -->
+            <div class="bg-slate-900/60 p-3.5 rounded-xl border border-slate-800 space-y-2.5 text-xs">
+                <h3 class="font-semibold uppercase tracking-wider text-slate-400 text-[11px] pb-1 border-b border-slate-800">Report Details</h3>
+                
+                <div>
+                    <span class="text-slate-400">Location:</span>
+                    <span class="font-medium text-slate-200 ml-1">📍 {{ issue.location or 'Not specified' }}</span>
+                </div>
+
+                <div>
+                    <span class="text-slate-400">Reported By:</span>
+                    <span class="font-medium text-slate-200 ml-1">
+                        {% if issue.is_anonymous %}
+                            Anonymous Student
+                        {% else %}
+                            {{ issue.student_name }}
+                        {% endif %}
+                    </span>
+                </div>
+
+                {% if not issue.is_anonymous and issue.student_email %}
+                <div>
+                    <span class="text-slate-400">Email:</span>
+                    <span class="text-indigo-400 ml-1 font-mono">{{ issue.student_email }}</span>
+                </div>
+                {% endif %}
+
+                <div>
+                    <span class="text-slate-400">Department / Year:</span>
+                    <span class="text-slate-200 ml-1">{{ issue.department }} ({{ issue.year }})</span>
+                </div>
+
+                <div>
+                    <span class="text-slate-400">Reported Date:</span>
+                    <span class="text-slate-200 ml-1">{{ issue.created_at }}</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Council Delegation & Action Header -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <!-- Left 2 Cols: Solutions Engine -->
+        <div class="lg:col-span-2 space-y-6">
+
+            <!-- Preferable Solutions Section -->
+            <div class="glass-panel p-5 sm:p-6 rounded-2xl space-y-4">
+                <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                    <div>
+                        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                            <span>💡 Preferable Solutions by Council Members</span>
+                        </h2>
+                        <p class="text-xs text-slate-400">
+                            Propose, deliberate, and adopt the council's official action plan to resolve this problem.
+                        </p>
+                    </div>
+                    <button onclick="document.getElementById('new-solution-drawer').classList.toggle('hidden')" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-md shadow-indigo-600/20 transition-all flex items-center gap-1.5">
+                        <span>+ Propose Solution</span>
+                    </button>
+                </div>
+
+                <!-- New Solution Proposal Form (Collapsible / Toggleable) -->
+                <div id="new-solution-drawer" class="hidden bg-slate-900/90 border border-indigo-500/40 p-4 rounded-xl space-y-3">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-indigo-300">Draft New Solution Plan</h3>
+                    
+                    <form action="{{ url_for('api_add_solution', issue_id=issue.id) }}" method="POST" class="space-y-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[11px] font-medium text-slate-400">Your Name (Council Member)</label>
+                                <input type="text" name="author_name" required placeholder="e.g. Rohan Mehta" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-medium text-slate-400">Your Role / Committee</label>
+                                <input type="text" name="author_role" required placeholder="e.g. Welfare Secretary / Tech Rep" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] font-medium text-slate-400">Solution Strategy Title</label>
+                            <input type="text" name="title" required placeholder="e.g. Requisition replacement Wi-Fi switches from IT Dept" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] font-medium text-slate-400">Step-by-Step Action Plan & Campus Liaison</label>
+                            <textarea name="action_plan" rows="3" required placeholder="1. Meet with estate officer on Monday&#10;2. Request temporary equipment&#10;3. Verify fix with student rep" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"></textarea>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[11px] font-medium text-slate-400">Estimated Cost / Resource Req</label>
+                                <input type="text" name="estimated_cost" placeholder="e.g. $100 / Estate Dept Budget" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-medium text-slate-400">Target Completion Date</label>
+                                <input type="date" name="target_completion_date" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between pt-2">
+                            <label class="flex items-center space-x-2 text-xs text-slate-300">
+                                <input type="checkbox" name="is_official_adoption" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+                                <span>Adopt immediately as Official Plan</span>
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="document.getElementById('new-solution-drawer').classList.add('hidden')" class="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs hover:bg-slate-700">Cancel</button>
+                                <button type="submit" class="px-4 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold text-xs hover:bg-indigo-500 shadow-md">Submit Proposal</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- List of Existing Solutions -->
+                <div class="space-y-4">
+                    {% for sol in issue.solutions %}
+                    <div class="p-4 rounded-xl border transition-all {% if sol.is_official_adoption %}bg-indigo-950/30 border-indigo-500/60 shadow-lg shadow-indigo-950/40{% else %}bg-slate-900/50 border-slate-800 hover:border-slate-700{% endif %}">
+                        
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-800/80">
+                            <div class="flex items-center gap-2">
+                                {% if sol.is_official_adoption %}
+                                    <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[11px] font-bold inline-flex items-center gap-1">
+                                        ⭐ Adopted Official Plan
+                                    </span>
+                                {% else %}
+                                    <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[11px] font-medium">
+                                        Proposed Option
+                                    </span>
+                                {% endif %}
+                                <h3 class="font-bold text-sm text-white">{{ sol.title }}</h3>
+                            </div>
+
+                            <!-- Author Pill -->
+                            <div class="text-[11px] text-slate-400">
+                                Proposed by <span class="text-indigo-300 font-medium">{{ sol.author_name }}</span> ({{ sol.author_role }})
+                            </div>
+                        </div>
+
+                        <!-- Action Plan Steps -->
+                        <div class="mt-3 text-xs text-slate-200 whitespace-pre-line leading-relaxed bg-slate-950/40 p-3 rounded-lg border border-slate-800/60 font-sans">
+                            {{ sol.action_plan }}
+                        </div>
+
+                        <!-- Solution Meta & Actions -->
+                        <div class="mt-3 pt-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div class="flex items-center gap-4 text-slate-400 text-[11px]">
+                                {% if sol.estimated_cost %}
+                                    <div>💰 Budget: <span class="text-slate-200">{{ sol.estimated_cost }}</span></div>
+                                {% endif %}
+                                {% if sol.target_completion_date %}
+                                    <div>📅 Target: <span class="text-slate-200">{{ sol.target_completion_date }}</span></div>
+                                {% endif %}
+                            </div>
+
+                            <div class="flex items-center gap-2">
+                                <!-- Upvote Button -->
+                                <button onclick="voteSolution({{ sol.id }})" id="vote-btn-{{ sol.id }}" class="inline-flex items-center px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition-colors">
+                                    👍 Upvote (<span id="vote-count-{{ sol.id }}">{{ sol.votes_count }}</span>)
+                                </button>
+
+                                <!-- Adopt as Official Plan Button -->
+                                {% if not sol.is_official_adoption %}
+                                    <button onclick="adoptSolution({{ sol.id }}, {{ issue.id }})" class="px-3 py-1 rounded-lg bg-emerald-600/80 hover:bg-emerald-600 text-white font-semibold text-xs transition-all shadow-sm">
+                                        Adopt as Official Solution
+                                    </button>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-8 text-slate-400 bg-slate-900/40 rounded-xl border border-dashed border-slate-800">
+                        <p class="text-sm font-medium">No solutions proposed yet for this issue.</p>
+                        <p class="text-xs text-slate-500 mt-1">Click "+ Propose Solution" above to draft an actionable plan.</p>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Deliberation Notes & Public Comments -->
+            <div class="glass-panel p-5 sm:p-6 rounded-2xl space-y-4">
+                <h2 class="text-base font-bold text-white flex items-center gap-2">
+                    <span>💬 Council Deliberation & Timeline Notes</span>
+                </h2>
+
+                <!-- Add Comment Form -->
+                <form action="{{ url_for('api_add_comment', issue_id=issue.id) }}" method="POST" class="space-y-3 bg-slate-900/60 p-4 rounded-xl border border-slate-800">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input type="text" name="author_name" required placeholder="Your Name" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        <input type="text" name="author_role" required placeholder="Role (e.g. Council Member / Admin)" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                    </div>
+                    <textarea name="comment_text" rows="2" required placeholder="Add an internal note or public update for students..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"></textarea>
+                    
+                    <div class="flex items-center justify-between">
+                        <label class="flex items-center space-x-2 text-xs text-slate-400">
+                            <input type="checkbox" name="is_internal" class="rounded bg-slate-800 border-slate-700 text-indigo-600 focus:ring-0">
+                            <span>🔒 Internal note (hidden from student tracking view)</span>
+                        </label>
+                        <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-indigo-600 text-white font-semibold text-xs hover:bg-indigo-500 transition-colors">
+                            Post Note
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Comments Timeline List -->
+                <div class="space-y-3 pt-2">
+                    {% for c in issue.comments %}
+                    <div class="p-3 rounded-lg border text-xs {% if c.is_internal %}bg-amber-950/20 border-amber-500/30 text-amber-200{% else %}bg-slate-900/60 border-slate-800 text-slate-200{% endif %}">
+                        <div class="flex items-center justify-between pb-1 text-[11px] text-slate-400">
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-bold text-slate-300">{{ c.author_name }}</span>
+                                <span>({{ c.author_role }})</span>
+                                {% if c.is_internal %}
+                                    <span class="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold">Internal Note</span>
+                                {% else %}
+                                    <span class="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold">Public Update</span>
+                                {% endif %}
+                            </div>
+                            <span>{{ c.created_at }}</span>
+                        </div>
+                        <p class="mt-1 leading-relaxed">{{ c.comment_text }}</p>
+                    </div>
+                    {% else %}
+                    <p class="text-xs text-slate-500 italic">No deliberation notes yet.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Right 1 Col: Committee Assignment & Audit Activity Log -->
+        <div class="space-y-6">
+
+            <!-- Assignment Card -->
+            <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-4">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <span>👥 Committee Assignment</span>
+                </h3>
+
+                <form action="{{ url_for('api_update_assignment', issue_id=issue.id) }}" method="POST" class="space-y-3 text-xs">
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-400">Responsible Committee</label>
+                        <select name="assigned_committee" class="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                            <option value="General Council" {% if issue.assigned_committee == 'General Council' %}selected{% endif %}>General Council</option>
+                            <option value="Infrastructure & Campus Welfare" {% if issue.assigned_committee == 'Infrastructure & Campus Welfare' %}selected{% endif %}>Infrastructure & Campus Welfare</option>
+                            <option value="IT & Technical Support" {% if issue.assigned_committee == 'IT & Technical Support' %}selected{% endif %}>IT & Technical Support</option>
+                            <option value="Academic Affairs" {% if issue.assigned_committee == 'Academic Affairs' %}selected{% endif %}>Academic Affairs</option>
+                            <option value="Food & Health Services" {% if issue.assigned_committee == 'Food & Health Services' %}selected{% endif %}>Food & Health Services</option>
+                            <option value="Hostel Committee" {% if issue.assigned_committee == 'Hostel Committee' %}selected{% endif %}>Hostel Committee</option>
+                            <option value="Sports & Extracurricular" {% if issue.assigned_committee == 'Sports & Extracurricular' %}selected{% endif %}>Sports & Extracurricular</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-400">Council Lead Assignee</label>
+                        <input type="text" name="assigned_to" value="{{ issue.assigned_to or '' }}" placeholder="e.g. Rohan Mehta" class="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                    </div>
+
+                    <div>
+                        <label class="block text-[11px] font-medium text-slate-400">Target Resolution Date</label>
+                        <input type="date" name="target_resolution_date" value="{{ issue.target_resolution_date or '' }}" class="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                    </div>
+
+                    <button type="submit" class="w-full py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors">
+                        Save Assignment
+                    </button>
+                </form>
+            </div>
+
+            <!-- Audit Activity History -->
+            <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-3">
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <span>📜 Activity Timeline</span>
+                </h3>
+
+                <div class="space-y-2.5 text-xs">
+                    {% for act in issue.activity_log %}
+                    <div class="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1">
+                        <div class="flex items-center justify-between text-[10px] text-slate-400">
+                            <span class="font-semibold text-indigo-300">{{ act.action_type }}</span>
+                            <span>{{ act.timestamp }}</span>
+                        </div>
+                        <p class="text-slate-300 text-[11px]">{{ act.description }}</p>
+                        <div class="text-[10px] text-slate-500">By: {{ act.actor_name }}</div>
+                    </div>
+                    {% else %}
+                    <p class="text-xs text-slate-500">No activity recorded yet.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/solutions.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Council Stars Leaderboard - Live Standings</title>
+  <script src="/static/vendor/tailwind.js"></script>
+  <link rel="stylesheet" href="/static/vendor/fontawesome.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen font-sans p-6 sm:p-10 flex flex-col justify-between">
+
+  <div>
+    <!-- Header -->
+    <div class="flex flex-col sm:flex-row justify-between items-center gap-4 mb-8 border-b border-slate-800 pb-6">
+      <div class="flex items-center space-x-3">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-300 flex items-center justify-center text-slate-900 text-2xl font-black shadow-lg shadow-amber-500/30">
+          <i class="fa-solid fa-crown"></i>
+        </div>
+        <div>
+          <h1 class="text-2xl font-black tracking-tight text-white">Student Council Hall of Fame</h1>
+          <p class="text-xs text-amber-400 font-medium">Official Solution Ratings & Star Standings</p>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-3">
+        <span class="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-800 text-slate-400 text-xs rounded-full border border-slate-700">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+          <span>Live Auto-Sync</span>
+        </span>
+        <button onclick="fetchLeaderboard()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold border border-slate-700 transition">
+          <i class="fa-solid fa-arrows-rotate"></i> Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- Top 3 Podium Layout -->
+    <div id="podium-grid" class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10 max-w-5xl mx-auto items-end">
+    </div>
+
+    <!-- Table of Standings -->
+    <div class="bg-slate-800/80 backdrop-blur border border-slate-700 rounded-3xl overflow-hidden shadow-2xl max-w-5xl mx-auto">
+      <table class="w-full text-left text-sm">
+        <thead class="bg-slate-950/60 text-slate-400 text-xs uppercase font-bold border-b border-slate-700">
+          <tr>
+            <th class="py-4 px-6">Rank</th>
+            <th class="py-4 px-6">Council Member</th>
+            <th class="py-4 px-6 text-center">Solutions</th>
+            <th class="py-4 px-6 text-center">Best Won</th>
+            <th class="py-4 px-6 text-center">Total Stars</th>
+            <th class="py-4 px-6">Honor Badges</th>
+          </tr>
+        </thead>
+        <tbody id="leaderboard-body" class="divide-y divide-slate-700/60 text-slate-200 font-medium">
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer class="text-center text-xs text-slate-500 py-6 border-t border-slate-800 mt-8">
+    Student Council Problem Resolution & Recognition System &copy; 2026
+  </footer>
+
+  <script>
+    async function fetchLeaderboard() {
+      try {
+        const res = await fetch('/api/leaderboard');
+        const data = await res.json();
+        renderPodium(data);
+        renderTable(data);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function renderPodium(data) {
+      const container = document.getElementById('podium-grid');
+      if (data.length < 3) {
+        container.innerHTML = '';
+        return;
+      }
+
+      const p1 = data[0];
+      const p2 = data[1];
+      const p3 = data[2];
+
+      container.innerHTML = `
+        <!-- 2nd Place -->
+        <div class="bg-slate-800 border-2 border-slate-600 rounded-3xl p-6 text-center relative order-2 md:order-1 transform hover:scale-105 transition shadow-xl">
+          <div class="absolute -top-4 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-slate-300 text-slate-900 font-black flex items-center justify-center text-sm shadow">2</div>
+          <img src="${p2.avatar}" class="w-16 h-16 rounded-full mx-auto border-2 border-slate-400 object-cover mb-3">
+          <h3 class="font-bold text-white text-base">${p2.name}</h3>
+          <p class="text-xs text-slate-400 mb-3">${p2.role}</p>
+          <div class="text-2xl font-black text-slate-300 mb-1">${p2.total_stars} ⭐</div>
+          <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-300">${p2.best_count} Best Wins</span>
+        </div>
+
+        <!-- 1st Place (Champion) -->
+        <div class="bg-gradient-to-b from-amber-500/20 to-slate-800 border-2 border-amber-400 rounded-3xl p-8 text-center relative order-1 md:order-2 transform hover:scale-105 transition shadow-2xl shadow-amber-500/20">
+          <div class="absolute -top-5 left-1/2 -translate-x-1/2 w-10 h-10 rounded-full bg-amber-400 text-slate-950 font-black flex items-center justify-center text-lg shadow-lg">👑</div>
+          <img src="${p1.avatar}" class="w-20 h-20 rounded-full mx-auto border-4 border-amber-400 object-cover mb-3 shadow-lg shadow-amber-500/30">
+          <h3 class="font-black text-amber-300 text-lg">${p1.name}</h3>
+          <p class="text-xs text-amber-200/70 mb-3 font-semibold">${p1.role}</p>
+          <div class="text-3xl font-black text-amber-400 mb-1">${p1.total_stars} ⭐</div>
+          <span class="text-xs px-3 py-1 rounded-full bg-amber-500/30 text-amber-300 font-bold border border-amber-400/40">${p1.best_count} Best Wins 🏆</span>
+        </div>
+
+        <!-- 3rd Place -->
+        <div class="bg-slate-800 border-2 border-amber-700/60 rounded-3xl p-6 text-center relative order-3 transform hover:scale-105 transition shadow-xl">
+          <div class="absolute -top-4 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-amber-700 text-amber-100 font-black flex items-center justify-center text-sm shadow">3</div>
+          <img src="${p3.avatar}" class="w-16 h-16 rounded-full mx-auto border-2 border-amber-700 object-cover mb-3">
+          <h3 class="font-bold text-white text-base">${p3.name}</h3>
+          <p class="text-xs text-slate-400 mb-3">${p3.role}</p>
+          <div class="text-2xl font-black text-amber-600 mb-1">${p3.total_stars} ⭐</div>
+          <span class="text-xs px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-300">${p3.best_count} Best Wins</span>
+        </div>
+      `;
+    }
+
+    function renderTable(data) {
+      const tbody = document.getElementById('leaderboard-body');
+      tbody.innerHTML = '';
+
+      data.forEach((m, idx) => {
+        let rankBadge = '';
+        if (idx === 0) rankBadge = '<span class="text-amber-400 font-extrabold text-lg">🥇 #1</span>';
+        else if (idx === 1) rankBadge = '<span class="text-slate-300 font-extrabold text-lg">🥈 #2</span>';
+        else if (idx === 2) rankBadge = '<span class="text-amber-600 font-extrabold text-lg">🥉 #3</span>';
+        else rankBadge = `<span class="text-slate-400 font-bold">#${idx + 1}</span>`;
+
+        const badgesHtml = m.badges.map(b => `
+          <span class="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-700 text-amber-300 border border-slate-600">
+            <i class="fa-solid ${b.icon}"></i>
+            <span>${b.name}</span>
+          </span>
+        `).join(' ');
+
+        tbody.innerHTML += `
+          <tr class="hover:bg-slate-750 transition">
+            <td class="py-4 px-6">${rankBadge}</td>
+            <td class="py-4 px-6 flex items-center space-x-3">
+              <img src="${m.avatar}" class="w-9 h-9 rounded-full object-cover border border-slate-600">
+              <div>
+                <div class="font-bold text-white">${m.name}</div>
+                <div class="text-xs text-slate-400">${m.email}</div>
+              </div>
+            </td>
+            <td class="py-4 px-6 text-center font-bold text-slate-300">${m.total_solutions}</td>
+            <td class="py-4 px-6 text-center"><span class="px-2.5 py-1 bg-amber-500/20 text-amber-300 rounded-lg font-bold">${m.best_count} 🏆</span></td>
+            <td class="py-4 px-6 text-center font-black text-amber-400 text-base">${m.total_stars} ⭐</td>
+            <td class="py-4 px-6">${badgesHtml || '<span class="text-slate-500 text-xs">Member</span>'}</td>
+          </tr>
+        `;
+      });
+    }
+
+    fetchLeaderboard();
+    setInterval(fetchLeaderboard, 8000);
+  </script>
+</body>
+</html>

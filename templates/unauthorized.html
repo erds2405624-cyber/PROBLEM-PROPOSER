@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Access Restricted - Campus Resolution Portal</title>
+  <script src="/static/vendor/tailwind.js"></script>
+  <link rel="stylesheet" href="/static/vendor/fontawesome.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>body { font-family: 'Inter', sans-serif; }</style>
+</head>
+<body class="bg-slate-900 min-h-screen flex items-center justify-center p-4 text-slate-100">
+  <div class="max-w-md w-full bg-slate-800 rounded-3xl p-8 border border-slate-700 text-center shadow-2xl">
+    <div class="w-16 h-16 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto text-3xl mb-4 border border-rose-500/30">
+      <i class="fa-solid fa-lock"></i>
+    </div>
+    <h2 class="text-xl font-bold text-white">Access Restricted</h2>
+    <p class="text-sm text-slate-400 mt-2">
+      This page is reserved for <strong>{{ allowed|join(", ") }}</strong> roles only. You are currently signed in as <strong>{{ role }}</strong>.
+    </p>
+    <div class="mt-6 flex justify-center space-x-3">
+      <a href="/" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold transition">Return to Status Board</a>
+      <a href="/login" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition">Switch Account</a>
+    </div>
+  </div>
+</body>
+</html>

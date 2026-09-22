@@ -1,0 +1,298 @@
+{% extends 'base.html' %}
+
+{% block title %}Council Dashboard - CampusVoice{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+    <!-- Top Hero / Header -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
+                <span>Student Council Control Center</span>
+            </h1>
+            <p class="text-sm text-slate-400 mt-1">
+                Monitor student reports, track incoming Google Form responses, and formulate actionable solutions.
+            </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+            <button onclick="triggerSimulatedSubmission()" id="simulate-webhook-btn" class="inline-flex items-center px-3.5 py-2 text-xs font-semibold rounded-lg text-indigo-300 bg-indigo-950/60 hover:bg-indigo-900/60 border border-indigo-500/40 shadow-sm transition-all">
+                ⚡ Simulate Google Form Submission
+            </button>
+            <a href="{{ url_for('kanban') }}" class="inline-flex items-center px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-all">
+                📋 Kanban Workflow
+            </a>
+            <a href="{{ url_for('export_csv') }}" class="inline-flex items-center px-3.5 py-2 text-xs font-semibold rounded-lg text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/60 border border-emerald-500/40 transition-all">
+                📥 Export CSV
+            </a>
+        </div>
+    </div>
+
+    <!-- Metric Cards Grid -->
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        <!-- Total Issues -->
+        <div class="glass-card p-4 rounded-xl">
+            <p class="text-xs font-medium text-slate-400">Total Reported</p>
+            <div class="mt-2 flex items-baseline justify-between">
+                <span class="text-2xl font-bold text-white">{{ stats.total }}</span>
+                <span class="text-xs text-indigo-400">All time</span>
+            </div>
+        </div>
+
+        <!-- Submitted / New -->
+        <div class="glass-card p-4 rounded-xl border-l-4 border-l-blue-500">
+            <p class="text-xs font-medium text-slate-400">New Submitted</p>
+            <div class="mt-2 flex items-baseline justify-between">
+                <span class="text-2xl font-bold text-blue-400">{{ stats.submitted }}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300">Pending</span>
+            </div>
+        </div>
+
+        <!-- Under Review -->
+        <div class="glass-card p-4 rounded-xl border-l-4 border-l-amber-500">
+            <p class="text-xs font-medium text-slate-400">Under Review</p>
+            <div class="mt-2 flex items-baseline justify-between">
+                <span class="text-2xl font-bold text-amber-400">{{ stats.under_review }}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">Committee</span>
+            </div>
+        </div>
+
+        <!-- In Progress / Solution Formulated -->
+        <div class="glass-card p-4 rounded-xl border-l-4 border-l-purple-500">
+            <p class="text-xs font-medium text-slate-400">In Progress</p>
+            <div class="mt-2 flex items-baseline justify-between">
+                <span class="text-2xl font-bold text-purple-400">{{ stats.in_progress + stats.solution_formulated }}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">Active</span>
+            </div>
+        </div>
+
+        <!-- Resolved -->
+        <div class="glass-card p-4 rounded-xl border-l-4 border-l-emerald-500">
+            <p class="text-xs font-medium text-slate-400">Resolved</p>
+            <div class="mt-2 flex items-baseline justify-between">
+                <span class="text-2xl font-bold text-emerald-400">{{ stats.resolved }}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">{{ stats.resolution_rate }}%</span>
+            </div>
+        </div>
+
+        <!-- Critical Attention -->
+        <div class="glass-card p-4 rounded-xl border-l-4 border-l-rose-500">
+            <p class="text-xs font-medium text-slate-400">Critical Open</p>
+            <div class="mt-2 flex items-baseline justify-between">
+                <span class="text-2xl font-bold text-rose-400">{{ stats.critical_open }}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">Urgent</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Visual Analytics Section -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Category Breakdown -->
+        <div class="glass-panel p-5 rounded-2xl lg:col-span-2">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-base font-semibold text-slate-200 flex items-center gap-2">
+                    <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"></path></svg>
+                    Issues by Campus Category
+                </h2>
+                <span class="text-xs text-slate-400">{{ stats.categories|length }} categories active</span>
+            </div>
+            <div class="h-56 relative">
+                <canvas id="categoryChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Urgency Breakdown -->
+        <div class="glass-panel p-5 rounded-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-base font-semibold text-slate-200 flex items-center gap-2">
+                    <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                    Urgency Severity
+                </h2>
+                <span class="text-xs text-slate-400">Priority load</span>
+            </div>
+            <div class="h-56 relative">
+                <canvas id="urgencyChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters & Table Section -->
+    <div class="glass-panel p-5 rounded-2xl space-y-4">
+        
+        <!-- Filter Controls Bar -->
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-2 border-b border-slate-800">
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Status Filter -->
+                <select id="filter-status" class="bg-slate-900 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-indigo-500">
+                    <option value="All" {% if current_status == 'All' %}selected{% endif %}>All Statuses</option>
+                    <option value="Submitted" {% if current_status == 'Submitted' %}selected{% endif %}>Submitted</option>
+                    <option value="Under Review" {% if current_status == 'Under Review' %}selected{% endif %}>Under Review</option>
+                    <option value="Solution Formulated" {% if current_status == 'Solution Formulated' %}selected{% endif %}>Solution Formulated</option>
+                    <option value="In Progress" {% if current_status == 'In Progress' %}selected{% endif %}>In Progress</option>
+                    <option value="Resolved" {% if current_status == 'Resolved' %}selected{% endif %}>Resolved</option>
+                </select>
+
+                <!-- Category Filter -->
+                <select id="filter-category" class="bg-slate-900 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-indigo-500">
+                    <option value="All" {% if current_category == 'All' %}selected{% endif %}>All Categories</option>
+                    <option value="Facilities & Infrastructure" {% if current_category == 'Facilities & Infrastructure' %}selected{% endif %}>Facilities & Infrastructure</option>
+                    <option value="Hostel & Living" {% if current_category == 'Hostel & Living' %}selected{% endif %}>Hostel & Living</option>
+                    <option value="Cafeteria & Dining" {% if current_category == 'Cafeteria & Dining' %}selected{% endif %}>Cafeteria & Dining</option>
+                    <option value="Academics & Labs" {% if current_category == 'Academics & Labs' %}selected{% endif %}>Academics & Labs</option>
+                    <option value="Transportation & Parking" {% if current_category == 'Transportation & Parking' %}selected{% endif %}>Transportation & Parking</option>
+                    <option value="Extracurricular & Sports" {% if current_category == 'Extracurricular & Sports' %}selected{% endif %}>Extracurricular & Sports</option>
+                    <option value="General / Other" {% if current_category == 'General / Other' %}selected{% endif %}>General / Other</option>
+                </select>
+
+                <!-- Urgency Filter -->
+                <select id="filter-urgency" class="bg-slate-900 border border-slate-700 text-xs rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-indigo-500">
+                    <option value="All" {% if current_urgency == 'All' %}selected{% endif %}>All Urgencies</option>
+                    <option value="Critical" {% if current_urgency == 'Critical' %}selected{% endif %}>Critical</option>
+                    <option value="High" {% if current_urgency == 'High' %}selected{% endif %}>High</option>
+                    <option value="Medium" {% if current_urgency == 'Medium' %}selected{% endif %}>Medium</option>
+                    <option value="Low" {% if current_urgency == 'Low' %}selected{% endif %}>Low</option>
+                </select>
+
+                {% if current_status != 'All' or current_category != 'All' or current_urgency != 'All' or current_search %}
+                    <a href="{{ url_for('dashboard') }}" class="text-xs text-indigo-400 hover:text-indigo-300 underline self-center ml-2">
+                        Reset Filters
+                    </a>
+                {% endif %}
+            </div>
+
+            <!-- Search Field -->
+            <div class="relative w-full md:w-72">
+                <input type="text" id="search-input" value="{{ current_search }}" placeholder="Search ticket, title, location..." class="w-full bg-slate-900 border border-slate-700 text-xs rounded-lg pl-9 pr-3 py-2 text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+            </div>
+        </div>
+
+        <!-- Issues Table -->
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs text-slate-300">
+                <thead class="text-[11px] uppercase tracking-wider text-slate-400 bg-slate-900/80 border-b border-slate-800">
+                    <tr>
+                        <th class="py-3 px-3">Ticket</th>
+                        <th class="py-3 px-3">Urgency</th>
+                        <th class="py-3 px-4">Problem Summary</th>
+                        <th class="py-3 px-3">Category & Location</th>
+                        <th class="py-3 px-3">Reported By</th>
+                        <th class="py-3 px-3">Source</th>
+                        <th class="py-3 px-3">Status</th>
+                        <th class="py-3 px-3 text-right">Actions</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/60">
+                    {% for issue in issues %}
+                    <tr class="hover:bg-slate-800/40 transition-colors">
+                        <!-- Ticket ID -->
+                        <td class="py-3.5 px-3 font-mono font-semibold text-indigo-400 whitespace-nowrap">
+                            <a href="{{ url_for('issue_detail', issue_id=issue.id) }}" class="hover:underline">
+                                {{ issue.ticket_id }}
+                            </a>
+                        </td>
+
+                        <!-- Urgency -->
+                        <td class="py-3.5 px-3 whitespace-nowrap">
+                            {% if issue.urgency == 'Critical' %}
+                                <span class="badge-critical px-2 py-0.5 rounded-full font-semibold text-[11px] inline-flex items-center gap-1">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping"></span> Critical
+                                </span>
+                            {% elif issue.urgency == 'High' %}
+                                <span class="badge-high px-2 py-0.5 rounded-full font-semibold text-[11px]">High</span>
+                            {% elif issue.urgency == 'Medium' %}
+                                <span class="badge-medium px-2 py-0.5 rounded-full font-medium text-[11px]">Medium</span>
+                            {% else %}
+                                <span class="badge-low px-2 py-0.5 rounded-full font-medium text-[11px]">Low</span>
+                            {% endif %}
+                        </td>
+
+                        <!-- Title -->
+                        <td class="py-3.5 px-4 font-medium text-white max-w-xs truncate">
+                            <a href="{{ url_for('issue_detail', issue_id=issue.id) }}" class="hover:text-indigo-300">
+                                {{ issue.title }}
+                            </a>
+                        </td>
+
+                        <!-- Category & Location -->
+                        <td class="py-3.5 px-3 max-w-[200px] truncate">
+                            <div class="text-slate-200 font-medium">{{ issue.category }}</div>
+                            <div class="text-[11px] text-slate-400 truncate">{{ issue.location or 'Campus' }}</div>
+                        </td>
+
+                        <!-- Reported By -->
+                        <td class="py-3.5 px-3 whitespace-nowrap">
+                            {% if issue.is_anonymous %}
+                                <span class="text-slate-400 italic">Anonymous</span>
+                            {% else %}
+                                <div class="text-slate-200">{{ issue.student_name }}</div>
+                                <div class="text-[10px] text-slate-400">{{ issue.department }}</div>
+                            {% endif %}
+                        </td>
+
+                        <!-- Source -->
+                        <td class="py-3.5 px-3 whitespace-nowrap">
+                            {% if 'Google Form' in issue.source %}
+                                <span class="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-300 border border-purple-500/30 text-[10px]">
+                                    Google Form
+                                </span>
+                            {% else %}
+                                <span class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px]">
+                                    Web Form
+                                </span>
+                            {% endif %}
+                        </td>
+
+                        <!-- Status Badge -->
+                        <td class="py-3.5 px-3 whitespace-nowrap">
+                            {% if issue.status == 'Resolved' %}
+                                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                    ✓ Resolved
+                                </span>
+                            {% elif issue.status == 'In Progress' %}
+                                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                                    ⚙ In Progress
+                                </span>
+                            {% elif issue.status == 'Solution Formulated' %}
+                                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                                    💡 Solution Ready
+                                </span>
+                            {% elif issue.status == 'Under Review' %}
+                                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                    🔍 Under Review
+                                </span>
+                            {% else %}
+                                <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                                    📥 Submitted
+                                </span>
+                            {% endif %}
+                        </td>
+
+                        <!-- Action Link -->
+                        <td class="py-3.5 px-3 text-right whitespace-nowrap">
+                            <a href="{{ url_for('issue_detail', issue_id=issue.id) }}" class="inline-flex items-center px-3 py-1.5 rounded-md bg-indigo-600/80 hover:bg-indigo-600 text-white font-medium text-xs transition-colors shadow-sm">
+                                Solve Issue →
+                            </a>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="8" class="text-center py-10 text-slate-400">
+                            <div class="flex flex-col items-center justify-center space-y-2">
+                                <svg class="w-8 h-8 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                <p class="text-sm font-medium">No reported issues found matching criteria.</p>
+                                <p class="text-xs text-slate-500">Try resetting your filters or submit a new test problem.</p>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

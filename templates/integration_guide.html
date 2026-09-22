@@ -1,0 +1,178 @@
+{% extends 'base.html' %}
+
+{% block title %}Google Form Integration Guide - CampusVoice{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto space-y-8">
+
+    <!-- Header Box -->
+    <div class="space-y-2">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 text-xs font-semibold">
+            <span>⚡ Google Forms & Apps Script Automation</span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            Connect Your Google Form to the Council Dashboard
+        </h1>
+        <p class="text-sm text-slate-400 max-w-2xl">
+            When students fill out your Google Form, this script will automatically forward their responses directly to your CampusVoice Dashboard in real-time.
+        </p>
+    </div>
+
+    <!-- 3-Step Setup Guide -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-2">
+            <div class="w-8 h-8 rounded-lg bg-indigo-600/30 text-indigo-400 font-bold flex items-center justify-center text-sm border border-indigo-500/30">1</div>
+            <h3 class="font-bold text-sm text-white">Create Google Form</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+                Add standard questions: Name, Email, Category, Urgency, Title, Location, Description, and Suggestion.
+            </p>
+        </div>
+
+        <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-2">
+            <div class="w-8 h-8 rounded-lg bg-purple-600/30 text-purple-400 font-bold flex items-center justify-center text-sm border border-purple-500/30">2</div>
+            <h3 class="font-bold text-sm text-white">Paste Apps Script</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+                In Google Forms, open <strong class="text-slate-200">Script editor</strong> (3 dots top right) and paste the code snippet provided below.
+            </p>
+        </div>
+
+        <div class="glass-panel p-5 rounded-2xl border border-slate-800 space-y-2">
+            <div class="w-8 h-8 rounded-lg bg-emerald-600/30 text-emerald-400 font-bold flex items-center justify-center text-sm border border-emerald-500/30">3</div>
+            <h3 class="font-bold text-sm text-white">Add Form Submit Trigger</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">
+                Click <strong class="text-slate-200">Triggers (Alarm icon)</strong> $\rightarrow$ Add Trigger $\rightarrow$ Choose <code class="text-indigo-300">onFormSubmit</code> $\rightarrow$ Event: "On form submit".
+            </p>
+        </div>
+    </div>
+
+    <!-- Webhook Endpoint Configuration -->
+    <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+        <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <span>🔗 Your Council Webhook Endpoint URL</span>
+        </h2>
+        <div class="flex items-center gap-2">
+            <input type="text" readonly value="{{ webhook_url }}" id="webhook-url-input" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-xs text-indigo-300 font-mono focus:outline-none select-all">
+            <button onclick="copyWebhookUrl()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs transition-colors flex-shrink-0">
+                📋 Copy URL
+            </button>
+        </div>
+    </div>
+
+    <!-- Live In-Browser Webhook Tester -->
+    <div class="glass-panel p-6 rounded-2xl border border-indigo-500/30 bg-indigo-950/20 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-indigo-500/20">
+            <div>
+                <h2 class="text-base font-bold text-white flex items-center gap-2">
+                    <span>⚡ Live Webhook Simulator & Tester</span>
+                </h2>
+                <p class="text-xs text-slate-400">
+                    Test the integration right now without needing to open Google Forms!
+                </p>
+            </div>
+            <button onclick="triggerSimulatedSubmission()" class="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold text-xs shadow-md transition-all">
+                Send Test Submission
+            </button>
+        </div>
+
+        <p class="text-xs text-slate-300">
+            Click the button above to simulate a real student submitting a high-priority problem through Google Forms. It will immediately trigger the webhook and appear in your dashboard!
+        </p>
+    </div>
+
+    <!-- Ready-to-copy Google Apps Script Code -->
+    <div class="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <h2 class="text-base font-bold text-white flex items-center gap-2">
+                <span>📄 Google Apps Script Snippet (`Code.gs`)</span>
+            </h2>
+            <button onclick="copyScriptCode()" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs border border-slate-700 transition-colors">
+                📋 Copy Script
+            </button>
+        </div>
+
+        <pre class="bg-slate-950 p-4 rounded-xl text-xs font-mono text-slate-300 overflow-x-auto border border-slate-800/80 max-h-96 leading-relaxed" id="apps-script-code"><code>// CampusVoice Google Form Webhook Forwarder
+var WEBHOOK_URL = "{{ webhook_url }}";
+
+function onFormSubmit(e) {
+  try {
+    var payload = {
+      source: "Google Form",
+      timestamp: new Date().toISOString(),
+      student_name: "Anonymous",
+      student_email: "",
+      student_id: "",
+      department: "General",
+      year: "Unspecified",
+      is_anonymous: false,
+      category: "General / Other",
+      urgency: "Medium",
+      title: "",
+      location: "",
+      description: "",
+      student_suggestion: ""
+    };
+
+    if (e && e.response) {
+      var itemResponses = e.response.getItemResponses();
+      payload.student_email = e.response.getRespondentEmail ? (e.response.getRespondentEmail() || "") : "";
+
+      for (var i = 0; i < itemResponses.length; i++) {
+        var item = itemResponses[i];
+        var title = item.getItem().getTitle().toLowerCase().trim();
+        var response = item.getResponse();
+
+        if (Array.isArray(response)) response = response.join(", ");
+
+        if (title.indexOf("name") !== -1) payload.student_name = response;
+        else if (title.indexOf("email") !== -1) payload.student_email = response;
+        else if (title.indexOf("student id") !== -1 || title.indexOf("roll") !== -1) payload.student_id = response;
+        else if (title.indexOf("department") !== -1 || title.indexOf("branch") !== -1) payload.department = response;
+        else if (title.indexOf("year") !== -1) payload.year = response;
+        else if (title.indexOf("anonymous") !== -1) payload.is_anonymous = (String(response).toLowerCase().indexOf("yes") !== -1);
+        else if (title.indexOf("category") !== -1) payload.category = response;
+        else if (title.indexOf("urgency") !== -1 || title.indexOf("priority") !== -1) payload.urgency = response;
+        else if (title.indexOf("title") !== -1 || title.indexOf("subject") !== -1) payload.title = response;
+        else if (title.indexOf("location") !== -1) payload.location = response;
+        else if (title.indexOf("description") !== -1 || title.indexOf("problem") !== -1) payload.description = response;
+        else if (title.indexOf("suggestion") !== -1) payload.student_suggestion = response;
+      }
+    }
+
+    if (!payload.title && payload.description) {
+      payload.title = payload.description.substring(0, 60);
+    }
+
+    var options = {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    };
+
+    UrlFetchApp.fetch(WEBHOOK_URL, options);
+  } catch (err) {
+    Logger.log("Error: " + err.toString());
+  }
+}</code></pre>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script>
+function copyWebhookUrl() {
+    const input = document.getElementById('webhook-url-input');
+    input.select();
+    navigator.clipboard.writeText(input.value);
+    alert('Webhook URL copied to clipboard!');
+}
+
+function copyScriptCode() {
+    const code = document.getElementById('apps-script-code').innerText;
+    navigator.clipboard.writeText(code);
+    alert('Google Apps Script copied to clipboard! Paste it in Extensions > Apps Script.');
+}
+</script>
+{% endblock %}
