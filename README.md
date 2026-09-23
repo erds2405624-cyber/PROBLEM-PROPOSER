@@ -38,12 +38,15 @@ pip install -r requirements.txt
 ```bash
 python app.py
 ```
-Open your browser and navigate to `http://127.0.0.1:5000`.
+- **Local Access**: Open `http://127.0.0.1:5000`
+- **Any Device on Same Wi-Fi**: Open `http://<YOUR-IP>:5000` (e.g. `http://192.168.1.152:5000`)
+- **Any Device Anywhere (Public Link)**: Run `start_tunnel.bat` to get an instant public HTTPS URL.
 
 ### 3. Run Automated Tests
 ```bash
 python -m pytest -v
 ```
+
 
 ---
 
