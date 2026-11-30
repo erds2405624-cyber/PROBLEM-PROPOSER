@@ -20,6 +20,11 @@ GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '483274118325-5q5ar7erphdf
 
 init_db()
 
+# RIPPLE PRD v2 workflow is isolated from legacy Campus Voice data.
+from ripple_v2 import ripple as ripple_v2_blueprint, init_ripple_db
+init_ripple_db()
+app.register_blueprint(ripple_v2_blueprint)
+
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
