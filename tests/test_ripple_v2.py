@@ -200,6 +200,10 @@ def test_full_governance_to_verified_resolution(client):
         "sha256": "a" * 64, "description": "Completion report"
     })
     assert evidence.status_code == 201
+    submitted_for_verification = client.post(f"/api/ripple/tasks/{task_id}/status", json={
+        "status": "VERIFICATION_REQUIRED", "note": "Implementation evidence submitted for independent review."
+    })
+    assert submitted_for_verification.status_code == 200
 
     _login_as(client, "verifier-full", "Verifier")
     verified = client.post(f"/api/ripple/tasks/{task_id}/verify", json={
