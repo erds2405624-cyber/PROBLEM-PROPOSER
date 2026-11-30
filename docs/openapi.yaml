@@ -36,6 +36,18 @@ components:
         submitted_at: { type: string, format: date-time }
         proposal_deadline: { type: string, format: date-time, description: Exactly 168 hours after server submission }
         status: { type: string }
+    ProblemIntake:
+      type: object
+      required: [title, description, department_id, affected_count, affected_groups, priority, visibility]
+      properties:
+        title: { type: string, maxLength: 180 }
+        description: { type: string }
+        department_id: { type: integer }
+        affected_count: { type: integer, minimum: 1 }
+        affected_groups: { type: array, minItems: 1, items: { type: string } }
+        priority: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        visibility: { type: string, enum: [PUBLIC, PRIVATE] }
+        location: { type: string }
     ProposalInput:
       type: object
       required: [title, approach, estimated_cost, estimated_days, resources]
@@ -81,8 +93,7 @@ paths:
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: '#/components/schemas/Problem'
+              $ref: '#/components/schemas/ProblemIntake'
       responses:
         '201': { description: Problem registered }
         '401': { description: Authentication required }
@@ -163,6 +174,34 @@ paths:
         '200': { description: Shortlist forwarded to Higher Authority }
         '400': { description: Quota or rationale mismatch }
         '403': { description: HOD role required }
+  /api/ripple/problems/{problemId}/zero-proposal-review:
+    post:
+      summary: HOD formal recommendation when no valid proposals were submitted
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, comments]
+              properties:
+                action: { type: string, enum: [FORMAL_ZERO_PROPOSAL_RECOMMENDATION, REQUEST_EXTENSION] }
+                comments: { type: string, minLength: 1 }
+      responses:
+        '200': { description: Formal recommendation forwarded }
+        '409': { description: Extension is not enabled until OD-05 approval }
+  /api/ripple/solutions/{solutionId}/revise:
+    post:
+      summary: Original proposer submits a versioned revision after return or information request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalInput' }
+      responses:
+        '200': { description: New proposal version saved and routed to the requesting authority }
+        '403': { description: Only the original proposer may revise }
+        '409': { description: Proposal was not returned for revision }
   /api/ripple/problems/{problemId}/higher-authority:
     post:
       summary: Higher Authority forward, return or request information
