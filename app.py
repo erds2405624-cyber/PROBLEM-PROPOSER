@@ -140,8 +140,11 @@ def api_login():
     if not user:
         return jsonify({'error': 'Invalid email address or password.'}), 401
         
-    # Check password: accept 'csacademy' OR stored hash
-    is_valid_pw = (password == 'csacademy') or check_password_hash(user['password_hash'], password)
+    # Demo credentials are development-only. Production must use provisioned credentials.
+    if os.environ.get('PORT') and password == 'csacademy':
+        is_valid_pw = False
+    else:
+        is_valid_pw = (not os.environ.get('PORT') and password == 'csacademy') or check_password_hash(user['password_hash'], password)
     if not is_valid_pw:
         return jsonify({'error': 'Invalid email address or password.'}), 401
         
@@ -192,6 +195,19 @@ def api_google_login():
     
     if not google_email:
         return jsonify({'error': 'Google account did not return an email address.'}), 400
+
+    # Production Google sign-in is limited to institution-approved domains.
+    if os.environ.get('PORT'):
+        allowed_domains = {
+            item.strip().lower()
+            for item in os.environ.get('ALLOWED_EMAIL_DOMAINS', '').split(',')
+            if item.strip()
+        }
+        if not allowed_domains:
+            return jsonify({'error': 'Institutional email domains must be configured before production Google sign-in is enabled.'}), 503
+        email_domain = google_email.rsplit('@', 1)[-1]
+        if email_domain not in allowed_domains:
+            return jsonify({'error': 'This Google account is not in an approved institutional domain.'}), 403
         
     conn = get_db_connection()
     cursor = conn.cursor()
