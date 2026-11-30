@@ -76,3 +76,33 @@ def test_proposals_are_rejected_at_or_after_deadline(client):
         "resources": "Facilities team"
     })
     assert result.status_code == 422
+
+
+@pytest.mark.parametrize("count,expected", [
+    (0, 0), (1, 1), (2, 2), (5, 2), (10, 2),
+    (15, 3), (20, 4), (30, 6), (100, 20)
+])
+def test_canonical_hod_shortlist_quota(count, expected):
+    assert ripple_v2.shortlist_quota(count) == expected
+
+
+def test_jurisdiction_is_department_configured_not_student_selected(client):
+    with client.session_transaction() as sess:
+        sess["user"] = {"id": "admin-1", "email": "admin@school.test", "name": "Admin", "role": "Admin"}
+    configured = client.post("/api/ripple/admin/jurisdictions", json={
+        "department_id": 2, "requires_council": True, "requires_teacher": False,
+        "authorization_ref": "GOV-2026-01", "reason": "Science department governance setup"
+    })
+    assert configured.status_code == 200
+    response = submit_private_problem(client, "student-jurisdiction")
+    assert response.status_code == 201
+    problem = response.get_json()["problem"]
+    assert problem["requires_council"] == 1
+    assert problem["requires_teacher"] == 0
+
+
+def test_system_admin_cannot_execute_governance_shortlist(client):
+    with client.session_transaction() as sess:
+        sess["user"] = {"id": "admin-2", "email": "admin@school.test", "name": "Admin", "role": "Admin"}
+    response = client.post("/api/ripple/problems/RPL-2099-000001/shortlist", json={"selected": [], "comments": "Not allowed"})
+    assert response.status_code == 404
