@@ -91,3 +91,18 @@ The PRD marks OD-01 through OD-08 as requiring institutional sign-off. RIPPLE th
 ### Important deployment note
 
 This branch is an engineering baseline, not a production security certification. Evidence endpoints currently record storage URI and digest metadata; connect an approved object-storage uploader, MIME allowlist, antivirus scanning, EXIF stripping, TLS/secrets management, institutional SSO, scheduled worker, and automated security/UAT suites before production use. The request-triggered deadline closer is idempotent, but production should also run it as a scheduled background job.
+
+
+## Deploy RIPPLE through GitHub
+
+The repository includes a Render Blueprint in `render.yaml`. GitHub stores the source and CI runs the automated checks; Render runs the Flask server because GitHub Pages cannot host a Python/Flask backend.
+
+1. Push/merge the branch to the GitHub branch you want to deploy.
+2. In Render, choose **New → Blueprint**, connect this GitHub repository, and select the branch containing `render.yaml`.
+3. Review the Blueprint and create the service. The configuration uses Gunicorn, a health check at `/health`, and a persistent disk mounted at `/var/data` for the SQLite databases.
+4. Keep the generated `SECRET_KEY` private. Configure `GOOGLE_CLIENT_ID` and the matching Google OAuth authorized origin/redirect settings in Render if Google sign-in is enabled.
+5. After the first deploy, open the Render service URL and sign in through the existing portal, then visit `/ripple`.
+
+**Important hosting note:** the included persistent disk uses Render's Starter service plan. A free ephemeral instance is not suitable for this SQLite-backed app because its local files can be discarded on restart/redeploy. For institutional production, move the canonical RIPPLE schema to PostgreSQL, configure encrypted object storage for evidence, add malware/MIME scanning, institutional SSO, SMTP delivery, a scheduled deadline worker, backups, and complete security/UAT sign-off. Do not use the metadata-only evidence form as a real file-upload service.
+
+GitHub Actions runs Python compilation and the pytest suite on pushes to `main` / `feat/ripple-prd-v2` and on pull requests targeting `main`.
