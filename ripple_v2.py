@@ -530,6 +530,8 @@ def update_task(task_id):
         if evidence<1: conn.close(); return error("Completion evidence is required before verification",409)
     conn.execute("UPDATE implementation_tasks SET status=?,blocker_notes=CASE WHEN ?='ON_HOLD' THEN ? ELSE blocker_notes END WHERE id=?",
                  (state,state,note,task_id))
+    if state=="IN_PROGRESS":
+        conn.execute("UPDATE problems SET status='IMPLEMENTATION_IN_PROGRESS' WHERE id=?",(task["problem_id"],))
     audit(conn,task["problem_id"],"IMPLEMENTATION_"+state,note or "Implementation status updated",task["solution_id"],task["status"],state)
     conn.commit(); conn.close(); return jsonify(success=True,status=state)
 
@@ -539,7 +541,9 @@ def update_task(task_id):
 def add_evidence(task_id):
     conn=connect(); task=conn.execute("SELECT * FROM implementation_tasks WHERE id=?",(task_id,)).fetchone()
     if not task: conn.close(); return error("Task not found",404)
-    if not has_role(conn,"IMPL_TEAM"): conn.close(); return error("Implementation Team role required",403)
+    problem=conn.execute("SELECT department_id FROM problems WHERE id=?",(task["problem_id"],)).fetchone()
+    if not has_role(conn,"IMPL_TEAM",problem["department_id"]): conn.close(); return error("Implementation Team assignment for this department required",403)
+    if task["owner_user_id"] and task["owner_user_id"]!=actor_id(): conn.close(); return error("This implementation task is assigned to another owner",403)
     data=request.get_json(silent=True) or {}
     name=str(data.get("file_name") or "").strip(); uri=str(data.get("file_uri") or "").strip()
     desc=str(data.get("description") or "").strip(); digest=str(data.get("sha256") or "").lower()
