@@ -198,6 +198,35 @@ def notify(conn, recipient, problem_id, event, payload):
 def error(message, code=400):
     return jsonify(error=message), code
 
+def close_expired_windows():
+    """Idempotent deadline closer; safe to run on every request or from a scheduler."""
+    conn = connect()
+    now = iso(utcnow())
+    rows = conn.execute("SELECT * FROM problems WHERE status='PROPOSAL_WINDOW_OPEN' AND proposal_deadline<=?", (now,)).fetchall()
+    for p in rows:
+        count = conn.execute("SELECT COUNT(*) n FROM solutions WHERE problem_id=?", (p["id"],)).fetchone()["n"]
+        target = "HOD_SHORTLISTING" if count else "HOD_NO_PROPOSAL_REVIEW"
+        note = f"Server deadline closer closed the 168-hour window; {count} valid proposals."
+        conn.execute("UPDATE problems SET status=? WHERE id=? AND status='PROPOSAL_WINDOW_OPEN'", (target,p["id"]))
+        conn.execute("""INSERT INTO approval_history
+          (problem_id,actor_id,actor_role,action,from_state,to_state,comments,created_at)
+          VALUES(?,?,?,?,?,?,?,?)""",
+          (p["id"],"SYSTEM_DEADLINE_CLOSER","SYSTEM","PROPOSAL_WINDOW_AUTO_CLOSED",
+           "PROPOSAL_WINDOW_OPEN",target,note,now))
+        if conn.total_changes:
+            recipients = conn.execute("SELECT user_id FROM role_assignments WHERE role='HOD' AND department_id=?",(p["department_id"],)).fetchall()
+            for recipient in recipients:
+                notify(conn,recipient["user_id"],p["id"],"PROPOSAL_WINDOW_CLOSED",
+                       {"problem_code":p["problem_code"],"valid_proposals":count,"status":target})
+    conn.commit()
+    conn.close()
+
+
+@ripple.before_app_request
+def ripple_deadline_worker():
+    close_expired_windows()
+
+
 
 @ripple.get("/ripple")
 @require_login
@@ -373,6 +402,26 @@ def close_window(pid):
     conn.execute("UPDATE problems SET status='HOD_SHORTLISTING' WHERE id=?",(p["id"],))
     audit(conn,p["id"],"PROPOSAL_WINDOW_CLOSED",f"{count} valid proposals; required shortlist count {k}",from_state=p["status"],to_state="HOD_SHORTLISTING")
     conn.commit(); conn.close(); return jsonify(success=True,valid_proposals=count,shortlist_quota=k,status="HOD_SHORTLISTING")
+
+
+@ripple.post("/api/ripple/problems/<pid>/zero-proposal-review")
+@require_login
+def zero_proposal_review(pid):
+    conn=connect(); p=problem_row(conn,pid)
+    if not p: conn.close(); return error("Problem not found",404)
+    if not has_role(conn,"HOD",p["department_id"]): conn.close(); return error("Department HOD role required",403)
+    if p["status"]!="HOD_NO_PROPOSAL_REVIEW": conn.close(); return error("Problem is not in zero-proposal review",409)
+    data=request.get_json(silent=True) or {}
+    action=str(data.get("action") or "").upper()
+    comments=str(data.get("comments") or "").strip()
+    if action not in {"FORMAL_ZERO_PROPOSAL_RECOMMENDATION","REQUEST_EXTENSION"} or not comments:
+        conn.close(); return error("Documented HOD recommendation or approved extension request and rationale are required")
+    if action=="REQUEST_EXTENSION":
+        # OD-05 is unresolved: extensions are intentionally not granted by software.
+        conn.close(); return error("One-time extension policy is awaiting institutional approval (OD-05); no extension was granted",409)
+    conn.execute("UPDATE problems SET status='HIGHER_AUTHORITY_REVIEW' WHERE id=?",(p["id"],))
+    audit(conn,p["id"],action,comments,from_state=p["status"],to_state="HIGHER_AUTHORITY_REVIEW")
+    conn.commit(); conn.close(); return jsonify(success=True,status="HIGHER_AUTHORITY_REVIEW")
 
 
 @ripple.post("/api/ripple/problems/<pid>/shortlist")
