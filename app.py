@@ -908,6 +908,10 @@ def simulate_webhook():
         'message': f'Simulated Google Form submission received! Ticket ID: {ticket_id}'
     })
 
+@app.get('/health')
+def health_check():
+    return jsonify({'status': 'ok', 'service': 'ripple-campus-portal'}), 200
+
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     is_prod = bool(os.environ.get('PORT'))
