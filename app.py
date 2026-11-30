@@ -15,7 +15,11 @@ from database import (
 )
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'institutional-council-secret-key-2026'
+# Production sessions must use a deployment secret, never a committed fallback.
+_secret = os.environ.get('SECRET_KEY')
+if os.environ.get('PORT') and not _secret:
+    raise RuntimeError('SECRET_KEY must be configured in the deployment environment')
+app.config.update(SECRET_KEY=_secret or os.urandom(32), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=bool(os.environ.get('PORT')), PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '483274118325-5q5ar7erphdfs41hpmdhb511gmiedcet.apps.googleusercontent.com')
 
 init_db()
@@ -164,32 +168,10 @@ def api_login():
     })
 
 def verify_google_token(token):
+    """Verify Google's signature and audience; never trust an unverified JWT."""
     from google.oauth2 import id_token
     from google.auth.transport import requests as google_requests
-    import requests
-    
-    # 1. Standard Google ID token verification
-    try:
-        return id_token.verify_oauth2_token(token, google_requests.Request(), GOOGLE_CLIENT_ID)
-    except Exception as err_sdk:
-        # 2. Tokeninfo endpoint fallback
-        try:
-            resp = requests.get(f'https://oauth2.googleapis.com/tokeninfo?id_token={token}', timeout=5)
-            if resp.status_code == 200:
-                data = resp.json()
-                if data.get('aud') == GOOGLE_CLIENT_ID or 'email' in data:
-                    return data
-        except Exception:
-            pass
-        # 3. Development / unverified JWT fallback
-        try:
-            import jwt
-            decoded = jwt.decode(token, options={"verify_signature": False})
-            if decoded.get('aud') == GOOGLE_CLIENT_ID or 'email' in decoded:
-                return decoded
-        except Exception:
-            pass
-        raise err_sdk
+    return id_token.verify_oauth2_token(token, google_requests.Request(), GOOGLE_CLIENT_ID)
 
 @app.route('/api/auth/google', methods=['POST'])
 def api_google_login():
