@@ -24,5 +24,17 @@ jobs:
         run: pip install -r requirements.txt
       - name: Compile Python modules
         run: python -m compileall -q .
+      - name: Check embedded workspace JavaScript
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("templates/ripple_v2.html").read_text(encoding="utf-8")
+          match = re.search(r"<script>(.*?)</script>", html, re.S)
+          if not match:
+              raise SystemExit("Workspace script was not found")
+          Path("/tmp/ripple-workspace.js").write_text(match.group(1), encoding="utf-8")
+          PY
+          node --check /tmp/ripple-workspace.js
       - name: Run automated tests
         run: python -m pytest -q
