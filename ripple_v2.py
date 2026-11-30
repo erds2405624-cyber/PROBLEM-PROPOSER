@@ -143,7 +143,7 @@ def get_roles(conn, user):
 
 def has_role(conn, role, department_id=None):
     roles = get_roles(conn, actor())
-    return any(r == role and (d is None or department_id is None or d == department_id) for r,d in roles)
+    return any(r == role and ((department_id is None and d is None) or (department_id is not None and (d is None or d == department_id))) for r,d in roles)
 
 
 def require_login(fn):
@@ -343,7 +343,7 @@ def list_problems():
     roles=get_roles(conn,actor())
     dept_ids={d for r,d in roles if d is not None}
     is_student=any(r=="STUDENT" for r,d in roles)
-    is_global=any(r in {"PRINCIPAL","ED","SYS_ADMIN"} for r,d in roles)
+    is_global=any(r in {"PRINCIPAL","ED","SYS_ADMIN"} and d is None for r,d in roles)
     rows=conn.execute("SELECT * FROM problems ORDER BY submitted_at DESC").fetchall()
     result=[]
     for p in rows:
@@ -513,8 +513,6 @@ def executive_decision(pid):
 def update_task(task_id):
     conn=connect(); task=conn.execute("SELECT * FROM implementation_tasks WHERE id=?",(task_id,)).fetchone()
     if not task: conn.close(); return error("Task not found",404)
-    if not has_role(conn,"IMPL_TEAM") and not has_role(conn,"PRINCIPAL") and not has_role(conn,"ED"):
-        conn.close(); return error("Implementation Team role required",403)
     data=request.get_json(silent=True) or {}; state=str(data.get("status") or "").upper()
     if state not in TASK_STATES-{"COMPLETED"}: conn.close(); return error("Invalid implementation status",400)
     problem=conn.execute("SELECT department_id FROM problems WHERE id=?",(task["problem_id"],)).fetchone()
