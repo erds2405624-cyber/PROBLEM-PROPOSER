@@ -102,7 +102,13 @@ def test_jurisdiction_is_department_configured_not_student_selected(client):
 
 
 def test_system_admin_cannot_execute_governance_shortlist(client):
+    submit_private_problem(client, "student-4")
+    conn = sqlite3.connect(ripple_v2.DB_PATH)
+    conn.execute("UPDATE problems SET status='HOD_SHORTLISTING' WHERE submitter_id='student-4'")
+    conn.commit()
+    conn.close()
+    problem = sqlite3.connect(ripple_v2.DB_PATH).execute("SELECT problem_code FROM problems WHERE submitter_id='student-4'").fetchone()[0]
     with client.session_transaction() as sess:
         sess["user"] = {"id": "admin-2", "email": "admin@school.test", "name": "Admin", "role": "Admin"}
-    response = client.post("/api/ripple/problems/RPL-2099-000001/shortlist", json={"selected": [], "comments": "Not allowed"})
-    assert response.status_code == 404
+    response = client.post(f"/api/ripple/problems/{problem}/shortlist", json={"selected": [], "comments": "Not allowed"})
+    assert response.status_code == 403
