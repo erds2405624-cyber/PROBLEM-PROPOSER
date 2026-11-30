@@ -224,16 +224,21 @@ def close_expired_windows():
     conn = connect()
     now_dt=utcnow()
     now = iso(now_dt)
-    reminder_cutoff=iso(now_dt+timedelta(hours=48))
-    upcoming=conn.execute("SELECT * FROM problems WHERE status='PROPOSAL_WINDOW_OPEN' AND proposal_deadline<=?",(reminder_cutoff,)).fetchall()
+    upcoming=conn.execute("SELECT * FROM problems WHERE status='PROPOSAL_WINDOW_OPEN' AND proposal_deadline<=?",(iso(now_dt+timedelta(hours=48)),)).fetchall()
     for p in upcoming:
         for group,required,met in (("COUNCIL",p["requires_council"],p["council_req_met"]),("TEACHER",p["requires_teacher"],p["teacher_req_met"])):
-            if required and not met:
-                inserted=conn.execute("INSERT OR IGNORE INTO deadline_reminders(problem_id,group_code,sent_at) VALUES(?,?,?)",(p["id"],group,now))
+            if not required or met:
+                continue
+            for hours in (48,24):
+                if datetime.fromisoformat(p["proposal_deadline"].replace("Z","+00:00")) > now_dt+timedelta(hours=hours):
+                    continue
+                group_code=group+"_"+str(hours)+"H"
+                inserted=conn.execute("INSERT OR IGNORE INTO deadline_reminders(problem_id,group_code,sent_at) VALUES(?,?,?)",(p["id"],group_code,now))
                 if inserted.rowcount:
                     members=conn.execute("SELECT user_id FROM role_assignments WHERE role=? AND department_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)",(group,p["department_id"],now,now)).fetchall()
+                    event="CONTRIBUTION_REMINDER_"+str(hours)+"H"
                     for member in members:
-                        notify(conn,member["user_id"],p["id"],"CONTRIBUTION_REMINDER_48H",{"problem_code":p["problem_code"],"group":group,"deadline":p["proposal_deadline"]})
+                        notify(conn,member["user_id"],p["id"],event,{"problem_code":p["problem_code"],"group":group,"deadline":p["proposal_deadline"]})
                     hods=conn.execute("SELECT user_id FROM role_assignments WHERE role='HOD' AND department_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)",(p["department_id"],now,now)).fetchall()
                     for hod in hods:
                         notify(conn,hod["user_id"],p["id"],"MISSING_CONTRIBUTION_ALERT",{"problem_code":p["problem_code"],"group":group,"deadline":p["proposal_deadline"]})
