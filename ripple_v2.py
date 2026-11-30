@@ -110,6 +110,11 @@ def init_ripple_db():
       id INTEGER PRIMARY KEY AUTOINCREMENT, recipient_id TEXT NOT NULL, problem_id INTEGER,
       event_type TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL, read_at TEXT
     );
+    CREATE TABLE IF NOT EXISTS deadline_reminders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, problem_id INTEGER NOT NULL, group_code TEXT NOT NULL,
+      sent_at TEXT NOT NULL, UNIQUE(problem_id,group_code),
+      FOREIGN KEY(problem_id) REFERENCES problems(id)
+    );
     CREATE TRIGGER IF NOT EXISTS approval_history_no_update
       BEFORE UPDATE ON approval_history BEGIN SELECT RAISE(ABORT,'approval_history is append-only'); END;
     CREATE TRIGGER IF NOT EXISTS approval_history_no_delete
@@ -206,9 +211,23 @@ def error(message, code=400):
     return jsonify(error=message), code
 
 def close_expired_windows():
-    """Idempotent deadline closer; safe to run on every request or from a scheduler."""
+    """Idempotent deadline closer and 48-hour jurisdiction reminder worker."""
     conn = connect()
-    now = iso(utcnow())
+    now_dt=utcnow()
+    now = iso(now_dt)
+    reminder_cutoff=iso(now_dt+timedelta(hours=48))
+    upcoming=conn.execute("SELECT * FROM problems WHERE status='PROPOSAL_WINDOW_OPEN' AND proposal_deadline<=?",(reminder_cutoff,)).fetchall()
+    for p in upcoming:
+        for group,required,met in (("COUNCIL",p["requires_council"],p["council_req_met"]),("TEACHER",p["requires_teacher"],p["teacher_req_met"])):
+            if required and not met:
+                inserted=conn.execute("INSERT OR IGNORE INTO deadline_reminders(problem_id,group_code,sent_at) VALUES(?,?,?)",(p["id"],group,now))
+                if inserted.rowcount:
+                    members=conn.execute("SELECT user_id FROM role_assignments WHERE role=? AND department_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)",(group,p["department_id"],now,now)).fetchall()
+                    for member in members:
+                        notify(conn,member["user_id"],p["id"],"CONTRIBUTION_REMINDER_48H",{"problem_code":p["problem_code"],"group":group,"deadline":p["proposal_deadline"]})
+                    hods=conn.execute("SELECT user_id FROM role_assignments WHERE role='HOD' AND department_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)",(p["department_id"],now,now)).fetchall()
+                    for hod in hods:
+                        notify(conn,hod["user_id"],p["id"],"MISSING_CONTRIBUTION_ALERT",{"problem_code":p["problem_code"],"group":group,"deadline":p["proposal_deadline"]})
     rows = conn.execute("SELECT * FROM problems WHERE status='PROPOSAL_WINDOW_OPEN' AND proposal_deadline<=?", (now,)).fetchall()
     for p in rows:
         count = conn.execute("SELECT COUNT(*) n FROM solutions WHERE problem_id=?", (p["id"],)).fetchone()["n"]
@@ -363,6 +382,10 @@ def submit_problem():
     pid=cur.lastrowid; code=f"RPL-{now.year}-{pid:06d}"
     conn.execute("UPDATE problems SET problem_code=? WHERE id=?",(code,pid))
     audit(conn,pid,"PROBLEM_REGISTERED","Problem submitted by authenticated student",from_state=None,to_state="PROPOSAL_WINDOW_OPEN")
+    payload={"problem_code":code,"title":title,"department_id":dept["id"],"proposal_deadline":iso(deadline),"visibility":visibility}
+    recipients=conn.execute("SELECT user_id,role FROM role_assignments WHERE department_id=? AND role IN ('HOD','COUNCIL','TEACHER') AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)",(dept["id"],iso(now),iso(now))).fetchall()
+    for recipient in recipients:
+        notify(conn,recipient["user_id"],pid,"PROBLEM_REGISTERED",payload)
     conn.commit()
     row=conn.execute("SELECT * FROM problems WHERE id=?",(pid,)).fetchone()
     result=serialize_problem(conn,row); conn.close()
@@ -594,6 +617,8 @@ def add_evidence(task_id):
     problem=conn.execute("SELECT department_id FROM problems WHERE id=?",(task["problem_id"],)).fetchone()
     if not has_role(conn,"IMPL_TEAM",problem["department_id"]): conn.close(); return error("Implementation Team assignment for this department required",403)
     if task["owner_user_id"] and task["owner_user_id"]!=actor_id(): conn.close(); return error("This implementation task is assigned to another owner",403)
+    if task["status"] not in {"IN_PROGRESS","ON_HOLD"}:
+        conn.close(); return error("Evidence can only be registered while implementation is active",409)
     data=request.get_json(silent=True) or {}
     name=str(data.get("file_name") or "").strip(); uri=str(data.get("file_uri") or "").strip()
     desc=str(data.get("description") or "").strip(); digest=str(data.get("sha256") or "").lower()
@@ -653,10 +678,17 @@ def problem_dossier(pid):
     global_access=any(r in {"PRINCIPAL","ED","SYS_ADMIN"} and d is None for r,d in roles)
     own=p["submitter_id"]==actor_id()
     student=any(r=="STUDENT" for r,d in roles)
+    if any(r=="ED" and d is None for r,d in roles) and p["status"]!="ED_ESCALATED_REVIEW":
+        conn.close(); return error("Executive Director access is limited to Principal-escalated cases",403)
     if not (global_access or own or p["department_id"] in dept_ids or (student and p["visibility"]=="PUBLIC")):
         conn.close(); return error("This case is outside your authorized scope",403)
     problem=serialize_problem(conn,p)
-    solutions=conn.execute("SELECT * FROM solutions WHERE problem_id=? ORDER BY submitted_at",(p["id"],)).fetchall()
+    student_only=student and not any(r in {"COUNCIL","TEACHER","HOD","HIGHER_AUTH","PRINCIPAL","ED","IMPL_TEAM","VERIFIER"} for r,d in roles)
+    solution_query="SELECT * FROM solutions WHERE problem_id=? ORDER BY submitted_at"
+    if student_only and p["status"] not in {"RESOLVED","REJECTED_CLOSED"}:
+        solutions=[]
+    else:
+        solutions=conn.execute(solution_query,(p["id"],)).fetchall()
     items=[]
     for s in solutions:
         d=dict(s)
@@ -670,6 +702,9 @@ def problem_dossier(pid):
         task_data["evidence"]=[dict(x) for x in conn.execute("SELECT id,file_name,file_uri,file_hash_sha256,description,uploaded_at FROM evidence WHERE task_id=? ORDER BY uploaded_at",(task_data["id"],))]
         task_data["verifications"]=[dict(x) for x in conn.execute("SELECT outcome,remarks,verified_at FROM verification_records WHERE task_id=? ORDER BY verified_at",(task_data["id"],))]
     history=[dict(x) for x in conn.execute("SELECT actor_role,action,from_state,to_state,comments,created_at FROM approval_history WHERE problem_id=? ORDER BY created_at",(p["id"],))]
+    if student_only:
+        public_actions={"PROBLEM_REGISTERED","PRINCIPAL_APPROVE","PRINCIPAL_REJECT","ED_APPROVE","ED_REJECT","VERIFICATION_PASS"}
+        history=[h for h in history if h["action"] in public_actions]
     conn.close()
     return jsonify(problem=problem,solutions=items,task=task_data,history=history)
 
