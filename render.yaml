@@ -22,3 +22,7 @@ services:
         value: /var/data/council_system.db
       - key: CAMPUS_VOICE_DB_PATH
         value: /var/data/campus_voice.db
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: ALLOWED_EMAIL_DOMAINS
+        sync: false
