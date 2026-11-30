@@ -90,7 +90,7 @@ The PRD marks OD-01 through OD-08 as requiring institutional sign-off. RIPPLE th
 
 ### Important deployment note
 
-This branch is an engineering baseline, not a production security certification. Evidence endpoints currently record storage URI and digest metadata; connect an approved object-storage uploader, MIME allowlist, antivirus scanning, EXIF stripping, TLS/secrets management, institutional SSO, scheduled worker, and automated security/UAT suites before production use. The request-triggered deadline closer is idempotent, but production should also run it as a scheduled background job.
+This branch is an engineering baseline, not a production security certification. Evidence endpoints currently record storage URI and digest metadata; connect an approved object-storage uploader, MIME allowlist, antivirus scanning, EXIF stripping, TLS/secrets management, institutional SSO, scheduled worker, and automated security/UAT suites before production use. An APScheduler job runs the idempotent deadline closer and 48h/24h reminder worker every minute in the deployed web process. At larger scale, move this to a dedicated durable worker backed by PostgreSQL.
 
 
 ## Deploy RIPPLE through GitHub
