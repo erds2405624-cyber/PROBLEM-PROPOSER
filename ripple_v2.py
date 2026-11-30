@@ -448,6 +448,8 @@ def submit_problem():
 def list_problems():
     conn=connect()
     roles=get_roles(conn,actor())
+    if any(r=="SYS_ADMIN" for r,d in roles):
+        conn.close(); return jsonify([])
     dept_ids={d for r,d in roles if d is not None}
     is_student=any(r=="STUDENT" for r,d in roles)
     is_global=any(r in {"PRINCIPAL","ED"} and d is None for r,d in roles)
@@ -727,6 +729,8 @@ def problem_dossier(pid):
     if not p:
         conn.close(); return error("Problem not found",404)
     roles=get_roles(conn,actor())
+    if any(r=="SYS_ADMIN" for r,d in roles):
+        conn.close(); return error("System Administrators cannot access institutional case dossiers",403)
     dept_ids={d for _,d in roles if d is not None}
     global_access=any(r in {"PRINCIPAL","ED"} and d is None for r,d in roles)
     own=p["submitter_id"]==actor_id()
