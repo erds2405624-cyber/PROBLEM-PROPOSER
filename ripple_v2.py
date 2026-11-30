@@ -164,6 +164,10 @@ def get_roles(conn, user):
 
 def has_role(conn, role, department_id=None):
     roles = get_roles(conn, actor())
+    # BR-16: a SYS_ADMIN account is technically isolated from every institutional
+    # governance/implementation role, even if a conflicting assignment exists.
+    if role != "SYS_ADMIN" and any(r == "SYS_ADMIN" for r,d in roles):
+        return False
     return any(r == role and ((department_id is None and d is None) or (department_id is not None and (d is None or d == department_id))) for r,d in roles)
 
 
