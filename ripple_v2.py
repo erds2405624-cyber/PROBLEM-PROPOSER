@@ -344,12 +344,19 @@ def list_problems():
     dept_ids={d for r,d in roles if d is not None}
     is_student=any(r=="STUDENT" for r,d in roles)
     is_global=any(r in {"PRINCIPAL","ED","SYS_ADMIN"} and d is None for r,d in roles)
+    is_governance=any(r in {"COUNCIL","TEACHER","HOD","HIGHER_AUTH","IMPL_TEAM","VERIFIER"} for r,d in roles)
     rows=conn.execute("SELECT * FROM problems ORDER BY submitted_at DESC").fetchall()
     result=[]
     for p in rows:
-        if not problem_visible(conn,p): continue
-        if is_student and not is_global and p["submitter_id"]!=actor_id() and p["visibility"]=="PRIVATE": continue
-        if dept_ids and not is_global and p["department_id"] not in dept_ids and p["submitter_id"]!=actor_id() and p["visibility"]!="PUBLIC": continue
+        own=p["submitter_id"]==actor_id()
+        if is_global:
+            pass
+        elif is_student and not is_governance:
+            if not own and p["visibility"]!="PUBLIC": continue
+        elif is_governance:
+            if p["department_id"] not in dept_ids: continue
+        elif not own:
+            continue
         result.append(serialize_problem(conn,p))
     conn.close(); return jsonify(result)
 
@@ -586,3 +593,125 @@ def ripple_notifications():
     result=[dict(r) for r in rows]
     for item in result: item["payload"]=json.loads(item.pop("payload_json"))
     conn.close(); return jsonify(result)
+
+
+@ripple.get("/api/ripple/problems/<pid>/dossier")
+@require_login
+def problem_dossier(pid):
+    conn=connect()
+    p=problem_row(conn,pid)
+    if not p:
+        conn.close(); return error("Problem not found",404)
+    roles=get_roles(conn,actor())
+    dept_ids={d for _,d in roles if d is not None}
+    global_access=any(r in {"PRINCIPAL","ED","SYS_ADMIN"} and d is None for r,d in roles)
+    own=p["submitter_id"]==actor_id()
+    student=any(r=="STUDENT" for r,d in roles)
+    if not (global_access or own or p["department_id"] in dept_ids or (student and p["visibility"]=="PUBLIC")):
+        conn.close(); return error("This case is outside your authorized scope",403)
+    problem=serialize_problem(conn,p)
+    solutions=conn.execute("SELECT * FROM solutions WHERE problem_id=? ORDER BY submitted_at",(p["id"],)).fetchall()
+    items=[]
+    for s in solutions:
+        d=dict(s)
+        d["versions"]=[dict(v) for v in conn.execute("SELECT version,payload_json,created_by,created_at,reviewer_comment FROM solution_versions WHERE solution_id=? ORDER BY version",(s["id"],))]
+        for v in d["versions"]:
+            v["payload"]=json.loads(v.pop("payload_json"))
+        items.append(d)
+    task=conn.execute("SELECT * FROM implementation_tasks WHERE problem_id=?",(p["id"],)).fetchone()
+    task_data=dict(task) if task else None
+    if task_data:
+        task_data["evidence"]=[dict(x) for x in conn.execute("SELECT id,file_name,file_uri,file_hash_sha256,description,uploaded_at FROM evidence WHERE task_id=? ORDER BY uploaded_at",(task_data["id"],))]
+        task_data["verifications"]=[dict(x) for x in conn.execute("SELECT outcome,remarks,verified_at FROM verification_records WHERE task_id=? ORDER BY verified_at",(task_data["id"],))]
+    history=[dict(x) for x in conn.execute("SELECT actor_role,action,from_state,to_state,comments,created_at FROM approval_history WHERE problem_id=? ORDER BY created_at",(p["id"],))]
+    conn.close()
+    return jsonify(problem=problem,solutions=items,task=task_data,history=history)
+
+
+@ripple.post("/api/ripple/problems/<pid>/solicit")
+@require_login
+def solicit_contribution(pid):
+    conn=connect()
+    p=problem_row(conn,pid)
+    if not p:
+        conn.close(); return error("Problem not found",404)
+    if not has_role(conn,"HOD",p["department_id"]):
+        conn.close(); return error("Department HOD role required",403)
+    if p["status"]!="PROPOSAL_WINDOW_OPEN" or utcnow()>=datetime.fromisoformat(p["proposal_deadline"].replace("Z","+00:00")):
+        conn.close(); return error("Contribution requests are only available while the proposal window is open",409)
+    data=request.get_json(silent=True) or {}
+    group=str(data.get("group") or "").upper()
+    comments=str(data.get("comments") or "").strip()
+    if group not in {"COUNCIL","TEACHER"} or not comments:
+        conn.close(); return error("Choose COUNCIL or TEACHER and provide a written request",400)
+    flag=p["council_req_met"] if group=="COUNCIL" else p["teacher_req_met"]
+    required=p["requires_council"] if group=="COUNCIL" else p["requires_teacher"]
+    if not required or flag:
+        conn.close(); return error("This contribution is not currently outstanding",409)
+    members=conn.execute("SELECT user_id FROM role_assignments WHERE role=? AND department_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)",(group,p["department_id"],iso(utcnow()),iso(utcnow()))).fetchall()
+    for m in members:
+        notify(conn,m["user_id"],p["id"],"CONTRIBUTION_REQUEST",{"problem_code":p["problem_code"],"group":group,"comments":comments,"deadline":p["proposal_deadline"]})
+    audit(conn,p["id"],"CONTRIBUTION_SOLICITED",group+": "+comments,from_state=p["status"],to_state=p["status"])
+    conn.commit(); conn.close()
+    return jsonify(success=True,notified=len(members)),200
+
+
+@ripple.post("/api/ripple/solutions/<solution_id>/revise")
+@require_login
+def revise_solution(solution_id):
+    conn=connect()
+    s=conn.execute("SELECT * FROM solutions WHERE id=?",(solution_id,)).fetchone()
+    if not s:
+        conn.close(); return error("Proposal not found",404)
+    if s["author_id"]!=actor_id():
+        conn.close(); return error("Only the original proposer may revise this proposal",403)
+    p=conn.execute("SELECT * FROM problems WHERE id=?",(s["problem_id"],)).fetchone()
+    if p["status"] not in {"REVISION_REQUESTED","INFO_REQUESTED"} or s["status"] not in {"RETURNED","REVISION_REQUESTED","SUBMITTED"}:
+        conn.close(); return error("This proposal has not been returned for revision",409)
+    data=request.get_json(silent=True) or {}
+    fields=["title","approach","estimated_cost","estimated_days","resources"]
+    if any(data.get(k) in (None,"") for k in fields):
+        conn.close(); return error("All proposal fields are required",400)
+    try: days=int(data["estimated_days"])
+    except (TypeError,ValueError): conn.close(); return error("estimated_days must be an integer",400)
+    if days<1:
+        conn.close(); return error("estimated_days must be positive",400)
+    version=s["current_version"]+1
+    payload={k:data[k] for k in fields}
+    now=iso(utcnow())
+    conn.execute("INSERT INTO solution_versions(solution_id,version,payload_json,created_by,created_at,reviewer_comment) VALUES(?,?,?,?,?,?)",(solution_id,version,json.dumps(payload),actor_id(),now,"Resubmitted after review"))
+    conn.execute("UPDATE solutions SET title=?,approach=?,estimated_cost=?,estimated_days=?,resources=?,current_version=?,status='RESUBMITTED' WHERE id=?",(str(data["title"]).strip(),str(data["approach"]).strip(),str(data["estimated_cost"]).strip(),days,str(data["resources"]).strip(),version,solution_id))
+    audit(conn,p["id"],"SOLUTION_REVISION_SUBMITTED",f"Proposal revised as version {version}",solution_id,p["status"],p["status"])
+    conn.commit(); conn.close()
+    return jsonify(success=True,version=version),200
+
+
+@ripple.get("/api/ripple/tasks")
+@require_login
+def list_tasks():
+    conn=connect()
+    roles=get_roles(conn,actor())
+    dept_ids={d for _,d in roles if d is not None}
+    global_access=any(r in {"PRINCIPAL","ED"} and d is None for r,d in roles)
+    rows=conn.execute("SELECT t.*,p.problem_code,p.title AS problem_title,p.department_id,p.visibility,p.submitter_id FROM implementation_tasks t JOIN problems p ON p.id=t.problem_id ORDER BY t.rowid DESC").fetchall()
+    out=[]
+    for row in rows:
+        if not global_access and row["department_id"] not in dept_ids and row["owner_user_id"]!=actor_id():
+            continue
+        item=dict(row)
+        if item["visibility"]=="PRIVATE":
+            item.pop("submitter_id",None)
+        out.append(item)
+    conn.close()
+    return jsonify(out)
+
+
+@ripple.post("/api/ripple/notifications/<int:notification_id>/read")
+@require_login
+def mark_notification_read(notification_id):
+    conn=connect()
+    cur=conn.execute("UPDATE notifications SET read_at=? WHERE id=? AND recipient_id=?",(iso(utcnow()),notification_id,actor_id()))
+    conn.commit(); conn.close()
+    if not cur.rowcount:
+        return error("Notification not found",404)
+    return jsonify(success=True)
