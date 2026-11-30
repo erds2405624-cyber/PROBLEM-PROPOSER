@@ -6,6 +6,7 @@ institutional policy decisions have been approved.
 """
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import uuid
@@ -23,6 +24,12 @@ TASK_STATES = {"NOT_STARTED", "IN_PROGRESS", "ON_HOLD", "VERIFICATION_REQUIRED",
 def utcnow():
     return datetime.now(timezone.utc).replace(microsecond=0)
 
+def shortlist_quota(valid_proposal_count):
+    """Canonical HOD quota: min(N, max(2, ceil(0.20 × N)))."""
+    n=max(0,int(valid_proposal_count))
+    return min(n,max(2,math.ceil(0.20*n)))
+
+
 
 def iso(dt):
     return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -32,6 +39,8 @@ def connect():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
@@ -466,7 +475,7 @@ def close_window(pid):
         conn.execute("UPDATE problems SET status='HOD_NO_PROPOSAL_REVIEW' WHERE id=?",(p["id"],))
         audit(conn,p["id"],"ZERO_PROPOSAL_REVIEW_REQUIRED","No valid proposals received; documented HOD action and Higher Authority review required",from_state=p["status"],to_state="HOD_NO_PROPOSAL_REVIEW")
         conn.commit(); conn.close(); return jsonify(success=True,valid_proposals=0,shortlist_quota=0,status="HOD_NO_PROPOSAL_REVIEW")
-    k=min(count,max(2,int((0.20*count)+0.999999)))
+    k=shortlist_quota(count)
     conn.execute("UPDATE problems SET status='HOD_SHORTLISTING' WHERE id=?",(p["id"],))
     audit(conn,p["id"],"PROPOSAL_WINDOW_CLOSED",f"{count} valid proposals; required shortlist count {k}",from_state=p["status"],to_state="HOD_SHORTLISTING")
     conn.commit(); conn.close(); return jsonify(success=True,valid_proposals=count,shortlist_quota=k,status="HOD_SHORTLISTING")
@@ -501,7 +510,7 @@ def shortlist(pid):
     if p["status"]!="HOD_SHORTLISTING": conn.close(); return error("Problem is not in HOD shortlisting",409)
     data=request.get_json(silent=True) or {}; selected=data.get("selected") or []; overall=(data.get("comments") or "").strip()
     rows=conn.execute("SELECT id FROM solutions WHERE problem_id=? ORDER BY submitted_at",(p["id"],)).fetchall()
-    n=len(rows); k=min(n,max(2,(n+4)//5))
+    n=len(rows); k=shortlist_quota(n)
     if not overall:
         conn.close(); return error("Overall HOD review commentary is mandatory")
     if len(selected)!=k or len(set(x.get("solution_id") for x in selected))!=k:
