@@ -311,6 +311,39 @@ def create_department():
     conn.close(); return jsonify(result),201
 
 
+@ripple.post("/api/ripple/admin/campus-voice/profile")
+@require_login
+def campus_voice_schema_profile():
+    conn=connect()
+    if not has_role(conn,"SYS_ADMIN"):
+        conn.close(); return error("System Administrator role required",403)
+    data=request.get_json(silent=True) or {}
+    ref=str(data.get("authorization_ref") or "").strip()
+    reason=str(data.get("reason") or "").strip()
+    if not ref or not reason:
+        conn.close(); return error("Institutional authorization reference and audit reason are mandatory")
+    legacy_path=os.environ.get("CAMPUS_VOICE_DB_PATH",os.path.join(os.path.dirname(__file__),"campus_voice.db"))
+    if not os.path.isfile(legacy_path):
+        conn.execute("INSERT INTO admin_audit_logs(admin_id,action,authorization_ref,reason,created_at) VALUES(?,?,?,?,?)",(actor_id(),"CAMPUS_VOICE_PROFILE_NOT_FOUND",ref,reason,iso(utcnow())))
+        conn.commit(); conn.close()
+        return jsonify(found=False,path_configured=bool(os.environ.get("CAMPUS_VOICE_DB_PATH")),tables=[],message="Campus Voice database file was not found at the configured path."),200
+    try:
+        legacy=sqlite3.connect("file:"+legacy_path+"?mode=ro",uri=True)
+        legacy.row_factory=sqlite3.Row
+        tables=legacy.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").fetchall()
+        report=[]
+        for item in tables:
+            table=item["name"].replace('"','""')
+            columns=legacy.execute('PRAGMA table_info("'+table+'")').fetchall()
+            report.append({"table":item["name"],"columns":[{"name":col["name"],"type":col["type"],"not_null":bool(col["notnull"]),"primary_key":bool(col["pk"])} for col in columns]})
+        legacy.close()
+    except sqlite3.Error as exc:
+        conn.close(); return error("Read-only schema profiling failed: "+str(exc),500)
+    conn.execute("INSERT INTO admin_audit_logs(admin_id,action,authorization_ref,reason,created_at) VALUES(?,?,?,?,?)",(actor_id(),"CAMPUS_VOICE_SCHEMA_PROFILED",ref,reason,iso(utcnow())))
+    conn.commit(); conn.close()
+    return jsonify(found=True,tables=report,table_count=len(report),message="Read-only schema profile completed. No records were migrated or modified; migration mode remains subject to OD-06."),200
+
+
 @ripple.post("/api/ripple/admin/jurisdictions")
 @require_login
 def configure_jurisdiction():
