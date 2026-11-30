@@ -832,6 +832,8 @@ def revise_solution(solution_id):
 def list_tasks():
     conn=connect()
     roles=get_roles(conn,actor())
+    if any(r=="SYS_ADMIN" for r,d in roles):
+        conn.close(); return jsonify([])
     dept_ids={d for _,d in roles if d is not None}
     global_access=any(r in {"PRINCIPAL","ED"} and d is None for r,d in roles)
     rows=conn.execute("SELECT t.*,p.problem_code,p.title AS problem_title,p.department_id,p.visibility,p.submitter_id FROM implementation_tasks t JOIN problems p ON p.id=t.problem_id ORDER BY t.rowid DESC").fetchall()
