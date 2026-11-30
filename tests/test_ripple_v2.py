@@ -164,7 +164,7 @@ def test_full_governance_to_verified_resolution(client):
     conn.close()
     ripple_v2.close_expired_windows()
 
-    _login_as(client, "hod-full", "Admin")
+    _login_as(client, "hod-full", "HOD")
     conn = sqlite3.connect(ripple_v2.DB_PATH)
     solution_ids = [r[0] for r in conn.execute("SELECT id FROM solutions WHERE problem_id=(SELECT id FROM problems WHERE problem_code=?)", (code,))]
     conn.close()
@@ -174,13 +174,13 @@ def test_full_governance_to_verified_resolution(client):
     })
     assert shortlisted.status_code == 200
 
-    _login_as(client, "ha-full", "Admin")
+    _login_as(client, "ha-full", "Higher Authority")
     forwarded = client.post(f"/api/ripple/problems/{code}/higher-authority", json={
         "action": "FORWARD", "comments": "Institutional suitability reviewed; forwarding to Principal."
     })
     assert forwarded.status_code == 200
 
-    _login_as(client, "principal-full", "Admin")
+    _login_as(client, "principal-full", "Principal")
     approved = client.post(f"/api/ripple/problems/{code}/principal", json={
         "action": "APPROVE", "solution_id": solution_ids[0],
         "team_name": "Facilities Implementation Team", "owner_user_id": "impl-full",
@@ -192,7 +192,7 @@ def test_full_governance_to_verified_resolution(client):
     task_id = conn.execute("SELECT id FROM implementation_tasks WHERE problem_id=(SELECT id FROM problems WHERE problem_code=?)", (code,)).fetchone()[0]
     conn.close()
 
-    _login_as(client, "impl-full", "Admin")
+    _login_as(client, "impl-full", "Implementation Team")
     progress = client.post(f"/api/ripple/tasks/{task_id}/status", json={"status": "IN_PROGRESS", "note": "Work started."})
     assert progress.status_code == 200
     evidence = client.post(f"/api/ripple/tasks/{task_id}/evidence", json={
@@ -201,7 +201,7 @@ def test_full_governance_to_verified_resolution(client):
     })
     assert evidence.status_code == 201
 
-    _login_as(client, "verifier-full", "Admin")
+    _login_as(client, "verifier-full", "Verifier")
     verified = client.post(f"/api/ripple/tasks/{task_id}/verify", json={
         "outcome": "PASS", "remarks": "Evidence reviewed; work meets the approved scope."
     })
