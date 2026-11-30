@@ -41,6 +41,12 @@ def init_ripple_db():
     CREATE TABLE IF NOT EXISTS departments (
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, division TEXT, active INTEGER NOT NULL DEFAULT 1
     );
+    CREATE TABLE IF NOT EXISTS jurisdictions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, department_id INTEGER NOT NULL UNIQUE,
+      requires_council INTEGER NOT NULL DEFAULT 1, requires_teacher INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL, updated_by TEXT,
+      FOREIGN KEY(department_id) REFERENCES departments(id)
+    );
     CREATE TABLE IF NOT EXISTS role_assignments (
       id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL,
       department_id INTEGER, assigned_by TEXT, valid_from TEXT NOT NULL, valid_to TEXT,
@@ -115,6 +121,7 @@ def init_ripple_db():
     """)
     # Safe starter department; institutions can replace/add departments through their admin workflow.
     conn.execute("INSERT OR IGNORE INTO departments(name,division) VALUES('General','Institution-wide')")
+    conn.execute("INSERT OR IGNORE INTO jurisdictions(department_id,requires_council,requires_teacher,updated_at) SELECT id,1,1,? FROM departments", (iso(utcnow()),))
     conn.commit()
     conn.close()
 
@@ -248,7 +255,7 @@ def ripple_me():
 @require_login
 def ripple_departments():
     conn=connect()
-    rows=conn.execute("SELECT id,name,division FROM departments WHERE active=1 ORDER BY name").fetchall()
+    rows=conn.execute("SELECT d.id,d.name,d.division,j.requires_council,j.requires_teacher FROM departments d LEFT JOIN jurisdictions j ON j.department_id=d.id WHERE d.active=1 ORDER BY d.name").fetchall()
     conn.close()
     return jsonify([dict(r) for r in rows])
 
@@ -267,12 +274,36 @@ def create_department():
         conn.close(); return error("Department name, institutional authorization reference, and audit reason are mandatory")
     try:
         cur=conn.execute("INSERT INTO departments(name,division) VALUES(?,?)",(name,(data.get("division") or "").strip()))
+        conn.execute("INSERT INTO jurisdictions(department_id,requires_council,requires_teacher,updated_at,updated_by) VALUES(?,1,1,?,?)",(cur.lastrowid,iso(utcnow()),actor_id()))
         conn.execute("INSERT INTO admin_audit_logs(admin_id,action,authorization_ref,reason,created_at) VALUES(?,?,?,?,?)",
                      (actor_id(),"CREATE_DEPARTMENT",ref,reason,iso(utcnow())))
         conn.commit(); result={"id":cur.lastrowid,"name":name}
     except sqlite3.IntegrityError:
         conn.close(); return error("Department already exists",409)
     conn.close(); return jsonify(result),201
+
+
+@ripple.post("/api/ripple/admin/jurisdictions")
+@require_login
+def configure_jurisdiction():
+    conn=connect()
+    if not has_role(conn,"SYS_ADMIN"):
+        conn.close(); return error("System Administrator role required",403)
+    data=request.get_json(silent=True) or {}
+    try: dept=int(data.get("department_id"))
+    except (TypeError,ValueError): conn.close(); return error("Valid department_id is required")
+    ref=str(data.get("authorization_ref") or "").strip()
+    reason=str(data.get("reason") or "").strip()
+    if not ref or not reason:
+        conn.close(); return error("Institutional authorization reference and audit reason are mandatory")
+    if not conn.execute("SELECT 1 FROM departments WHERE id=? AND active=1",(dept,)).fetchone():
+        conn.close(); return error("Department not found",404)
+    council=int(bool(data.get("requires_council")))
+    teacher=int(bool(data.get("requires_teacher")))
+    conn.execute("INSERT INTO jurisdictions(department_id,requires_council,requires_teacher,updated_at,updated_by) VALUES(?,?,?,?,?) ON CONFLICT(department_id) DO UPDATE SET requires_council=excluded.requires_council,requires_teacher=excluded.requires_teacher,updated_at=excluded.updated_at,updated_by=excluded.updated_by",(dept,council,teacher,iso(utcnow()),actor_id()))
+    conn.execute("INSERT INTO admin_audit_logs(admin_id,action,target_user_id,authorization_ref,reason,created_at) VALUES(?,?,?,?,?,?)",(actor_id(),"CONFIGURE_JURISDICTION",str(dept),ref,reason,iso(utcnow())))
+    conn.commit(); conn.close()
+    return jsonify(success=True,department_id=dept,requires_council=bool(council),requires_teacher=bool(teacher))
 
 
 @ripple.post("/api/ripple/admin/role-assignments")
@@ -322,7 +353,9 @@ def submit_problem():
     dept=conn.execute("SELECT * FROM departments WHERE id=? AND active=1",(data["department_id"],)).fetchone()
     if not dept: conn.close(); return error("Department not found",404)
     now=utcnow(); deadline=now+timedelta(hours=168)
-    req_c=bool(data.get("requires_council",True)); req_t=bool(data.get("requires_teacher",True))
+    jurisdiction=conn.execute("SELECT requires_council,requires_teacher FROM jurisdictions WHERE department_id=?",(dept["id"],)).fetchone()
+    req_c=bool(jurisdiction["requires_council"]) if jurisdiction else True
+    req_t=bool(jurisdiction["requires_teacher"]) if jurisdiction else True
     cur=conn.execute("""INSERT INTO problems(submitter_id,department_id,title,description,affected_count,affected_groups,priority,visibility,location,attachments_json,submitted_at,proposal_deadline,status,requires_council,requires_teacher)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
       (actor_id(),dept["id"],title,desc,affected,json.dumps(data["affected_groups"]),priority,visibility,
@@ -580,8 +613,11 @@ def verify_task(task_id):
     if not task: conn.close(); return error("Task not found",404)
     if not has_role(conn,"VERIFIER"): conn.close(); return error("Authorized independent Verifier role required",403)
     if task["status"]!="VERIFICATION_REQUIRED": conn.close(); return error("Task is not awaiting verification",409)
-    if not conn.execute("SELECT 1 FROM evidence WHERE task_id=?",(task_id,)).fetchone():
+    evidence_rows=conn.execute("SELECT uploaded_by FROM evidence WHERE task_id=?",(task_id,)).fetchall()
+    if not evidence_rows:
         conn.close(); return error("Evidence is required",409)
+    if task["owner_user_id"]==actor_id() or any(x["uploaded_by"]==actor_id() for x in evidence_rows):
+        conn.close(); return error("Independent verification must be performed by someone other than the implementation owner or evidence submitter",403)
     data=request.get_json(silent=True) or {}; outcome=str(data.get("outcome") or "").upper(); remarks=str(data.get("remarks") or "").strip()
     if outcome not in {"PASS","FAIL"} or not remarks: conn.close(); return error("PASS/FAIL outcome and remarks are required")
     now=iso(utcnow()); vid=uuid.uuid4().hex
