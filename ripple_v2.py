@@ -1,0 +1,526 @@
+"""RIPPLE v2 governance workflow API.
+
+This module is deliberately isolated from the legacy Campus Voice tables. It adds the
+canonical PRD v2 workflow without rewriting legacy data or pretending unresolved
+institutional policy decisions have been approved.
+"""
+import hashlib
+import json
+import os
+import sqlite3
+import uuid
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+
+from flask import Blueprint, current_app, jsonify, request, session, render_template
+
+ripple = Blueprint("ripple_v2", __name__)
+DB_PATH = os.environ.get("RIPPLE_DB_PATH", os.path.join(os.path.dirname(__file__), "ripple_v2.db"))
+ROLES = {"STUDENT", "COUNCIL", "TEACHER", "HOD", "HIGHER_AUTH", "PRINCIPAL", "ED", "IMPL_TEAM", "VERIFIER", "SYS_ADMIN"}
+TASK_STATES = {"NOT_STARTED", "IN_PROGRESS", "ON_HOLD", "VERIFICATION_REQUIRED", "COMPLETED"}
+
+
+def utcnow():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def iso(dt):
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def connect():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_ripple_db():
+    conn = connect()
+    conn.executescript("""
+    CREATE TABLE IF NOT EXISTS departments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, division TEXT, active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS role_assignments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, role TEXT NOT NULL,
+      department_id INTEGER, assigned_by TEXT, valid_from TEXT NOT NULL, valid_to TEXT,
+      FOREIGN KEY(department_id) REFERENCES departments(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_roles_user ON role_assignments(user_id, role, department_id);
+    CREATE TABLE IF NOT EXISTS problems (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, problem_code TEXT UNIQUE, submitter_id TEXT NOT NULL,
+      department_id INTEGER NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL,
+      affected_count INTEGER NOT NULL, affected_groups TEXT NOT NULL, priority TEXT NOT NULL,
+      visibility TEXT NOT NULL CHECK(visibility IN ('PUBLIC','PRIVATE')),
+      location TEXT, attachments_json TEXT NOT NULL DEFAULT '[]',
+      submitted_at TEXT NOT NULL, proposal_deadline TEXT NOT NULL, status TEXT NOT NULL,
+      requires_council INTEGER NOT NULL DEFAULT 1, requires_teacher INTEGER NOT NULL DEFAULT 1,
+      council_req_met INTEGER NOT NULL DEFAULT 0, teacher_req_met INTEGER NOT NULL DEFAULT 0,
+      FOREIGN KEY(department_id) REFERENCES departments(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_problems_scope ON problems(department_id,status,proposal_deadline);
+    CREATE TABLE IF NOT EXISTS solutions (
+      id TEXT PRIMARY KEY, problem_id INTEGER NOT NULL, author_id TEXT NOT NULL,
+      author_role TEXT NOT NULL CHECK(author_role IN ('COUNCIL','TEACHER')),
+      title TEXT NOT NULL, approach TEXT NOT NULL, estimated_cost TEXT NOT NULL,
+      estimated_days INTEGER NOT NULL, resources TEXT NOT NULL, current_version INTEGER NOT NULL DEFAULT 1,
+      is_shortlisted INTEGER NOT NULL DEFAULT 0, shortlist_rank INTEGER, shortlist_reason TEXT,
+      status TEXT NOT NULL DEFAULT 'SUBMITTED', submitted_at TEXT NOT NULL,
+      FOREIGN KEY(problem_id) REFERENCES problems(id)
+    );
+    CREATE TABLE IF NOT EXISTS solution_versions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, solution_id TEXT NOT NULL, version INTEGER NOT NULL,
+      payload_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL, reviewer_comment TEXT,
+      UNIQUE(solution_id,version), FOREIGN KEY(solution_id) REFERENCES solutions(id)
+    );
+    CREATE TABLE IF NOT EXISTS approval_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, problem_id INTEGER NOT NULL, solution_id TEXT,
+      actor_id TEXT NOT NULL, actor_role TEXT NOT NULL, action TEXT NOT NULL,
+      from_state TEXT, to_state TEXT, comments TEXT NOT NULL, created_at TEXT NOT NULL,
+      FOREIGN KEY(problem_id) REFERENCES problems(id)
+    );
+    CREATE TABLE IF NOT EXISTS implementation_tasks (
+      id TEXT PRIMARY KEY, problem_id INTEGER NOT NULL UNIQUE, solution_id TEXT NOT NULL,
+      owner_user_id TEXT, team_name TEXT, status TEXT NOT NULL DEFAULT 'NOT_STARTED',
+      target_date TEXT, blocker_notes TEXT, milestones_json TEXT NOT NULL DEFAULT '[]',
+      FOREIGN KEY(problem_id) REFERENCES problems(id), FOREIGN KEY(solution_id) REFERENCES solutions(id)
+    );
+    CREATE TABLE IF NOT EXISTS evidence (
+      id TEXT PRIMARY KEY, task_id TEXT NOT NULL, uploaded_by TEXT NOT NULL,
+      file_name TEXT NOT NULL, file_uri TEXT NOT NULL, file_hash_sha256 TEXT NOT NULL,
+      description TEXT NOT NULL, uploaded_at TEXT NOT NULL,
+      FOREIGN KEY(task_id) REFERENCES implementation_tasks(id)
+    );
+    CREATE TABLE IF NOT EXISTS verification_records (
+      id TEXT PRIMARY KEY, task_id TEXT NOT NULL, verifier_id TEXT NOT NULL,
+      outcome TEXT NOT NULL CHECK(outcome IN ('PASS','FAIL')), remarks TEXT NOT NULL, verified_at TEXT NOT NULL,
+      FOREIGN KEY(task_id) REFERENCES implementation_tasks(id)
+    );
+    CREATE TABLE IF NOT EXISTS admin_audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, admin_id TEXT NOT NULL, action TEXT NOT NULL,
+      target_user_id TEXT, authorization_ref TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, recipient_id TEXT NOT NULL, problem_id INTEGER,
+      event_type TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL, read_at TEXT
+    );
+    CREATE TRIGGER IF NOT EXISTS approval_history_no_update
+      BEFORE UPDATE ON approval_history BEGIN SELECT RAISE(ABORT,'approval_history is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS approval_history_no_delete
+      BEFORE DELETE ON approval_history BEGIN SELECT RAISE(ABORT,'approval_history is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS admin_audit_no_update
+      BEFORE UPDATE ON admin_audit_logs BEGIN SELECT RAISE(ABORT,'admin_audit_logs is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS admin_audit_no_delete
+      BEFORE DELETE ON admin_audit_logs BEGIN SELECT RAISE(ABORT,'admin_audit_logs is append-only'); END;
+    """)
+    # Safe starter department; institutions can replace/add departments through their admin workflow.
+    conn.execute("INSERT OR IGNORE INTO departments(name,division) VALUES('General','Institution-wide')")
+    conn.commit()
+    conn.close()
+
+
+def actor():
+    return session.get("user") or {}
+
+
+def actor_id():
+    u = actor()
+    return str(u.get("id") or u.get("email") or "")
+
+
+def get_roles(conn, user):
+    uid = actor_id()
+    rows = conn.execute(
+        "SELECT role,department_id FROM role_assignments WHERE user_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)",
+        (uid, iso(utcnow()), iso(utcnow()))
+    ).fetchall()
+    roles = {(r["role"], r["department_id"]) for r in rows}
+    legacy = {"Student":"STUDENT","Council":"COUNCIL","Teacher":"TEACHER","Admin":"SYS_ADMIN"}
+    if user.get("role") in legacy:
+        roles.add((legacy[user["role"]], None))
+    return roles
+
+
+def has_role(conn, role, department_id=None):
+    roles = get_roles(conn, actor())
+    return any(r == role and (d is None or department_id is None or d == department_id) for r,d in roles)
+
+
+def require_login(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        if not actor_id():
+            return jsonify(error="Authentication required"), 401
+        return fn(*args, **kwargs)
+    return wrapped
+
+
+def audit(conn, problem_id, action, comments, solution_id=None, from_state=None, to_state=None):
+    u = actor()
+    roles = sorted({r for r,_ in get_roles(conn,u)})
+    conn.execute("""INSERT INTO approval_history
+      (problem_id,solution_id,actor_id,actor_role,action,from_state,to_state,comments,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?)""",
+      (problem_id,solution_id,actor_id(),",".join(roles) or str(u.get("role","UNKNOWN")),
+       action,from_state,to_state,comments,iso(utcnow())))
+
+
+def problem_visible(conn, p):
+    if p["visibility"] == "PUBLIC" or p["submitter_id"] == actor_id():
+        return True
+    # OD-01 is unresolved. Default-deny identity access; privileged unmasking is not implemented.
+    return False
+
+
+def serialize_problem(conn, p):
+    d = dict(p)
+    d["affected_groups"] = json.loads(d["affected_groups"])
+    d["attachments"] = json.loads(d.pop("attachments_json"))
+    d["private"] = d["visibility"] == "PRIVATE"
+    if d["private"] and d["submitter_id"] != actor_id():
+        d.pop("submitter_id", None)
+    else:
+        d["submitter_id"] = d.get("submitter_id")
+    d["council_status"] = "NOT_APPLICABLE" if not d["requires_council"] else ("MET" if d["council_req_met"] else "REQUIRED")
+    d["teacher_status"] = "NOT_APPLICABLE" if not d["requires_teacher"] else ("MET" if d["teacher_req_met"] else "REQUIRED")
+    return d
+
+
+def problem_row(conn, pid):
+    return conn.execute("SELECT * FROM problems WHERE id=? OR problem_code=?", (pid,pid)).fetchone()
+
+
+def notify(conn, recipient, problem_id, event, payload):
+    conn.execute("INSERT INTO notifications(recipient_id,problem_id,event_type,payload_json,created_at) VALUES(?,?,?,?,?)",
+                 (str(recipient),problem_id,event,json.dumps(payload),iso(utcnow())))
+
+
+def error(message, code=400):
+    return jsonify(error=message), code
+
+
+@ripple.get("/ripple")
+@require_login
+def ripple_home():
+    return render_template("ripple_v2.html", user=actor())
+
+
+@ripple.get("/api/ripple/me")
+@require_login
+def ripple_me():
+    conn=connect()
+    roles=sorted({r for r,_ in get_roles(conn,actor())})
+    scopes=[{"role":r,"department_id":d} for r,d in get_roles(conn,actor())]
+    conn.close()
+    return jsonify(user=actor(),roles=roles,scopes=scopes)
+
+
+@ripple.get("/api/ripple/departments")
+@require_login
+def ripple_departments():
+    conn=connect()
+    rows=conn.execute("SELECT id,name,division FROM departments WHERE active=1 ORDER BY name").fetchall()
+    conn.close()
+    return jsonify([dict(r) for r in rows])
+
+
+@ripple.post("/api/ripple/admin/departments")
+@require_login
+def create_department():
+    conn=connect()
+    if not has_role(conn,"SYS_ADMIN"):
+        conn.close(); return error("System Administrator role required",403)
+    data=request.get_json(silent=True) or {}
+    name=(data.get("name") or "").strip()
+    ref=(data.get("authorization_ref") or "").strip()
+    reason=(data.get("reason") or "").strip()
+    if not name or not ref or not reason:
+        conn.close(); return error("Department name, institutional authorization reference, and audit reason are mandatory")
+    try:
+        cur=conn.execute("INSERT INTO departments(name,division) VALUES(?,?)",(name,(data.get("division") or "").strip()))
+        conn.execute("INSERT INTO admin_audit_logs(admin_id,action,authorization_ref,reason,created_at) VALUES(?,?,?,?,?)",
+                     (actor_id(),"CREATE_DEPARTMENT",ref,reason,iso(utcnow())))
+        conn.commit(); result={"id":cur.lastrowid,"name":name}
+    except sqlite3.IntegrityError:
+        conn.close(); return error("Department already exists",409)
+    conn.close(); return jsonify(result),201
+
+
+@ripple.post("/api/ripple/admin/role-assignments")
+@require_login
+def assign_role():
+    conn=connect()
+    if not has_role(conn,"SYS_ADMIN"):
+        conn.close(); return error("System Administrator role required",403)
+    data=request.get_json(silent=True) or {}
+    uid=str(data.get("user_id") or "").strip()
+    role=str(data.get("role") or "").upper().strip()
+    ref=str(data.get("authorization_ref") or "").strip()
+    reason=str(data.get("reason") or "").strip()
+    dept=data.get("department_id")
+    if not uid or role not in ROLES or role=="SYS_ADMIN" and not ref or not ref or not reason:
+        conn.close(); return error("Valid user_id, role, authorization reference, and audit reason are required")
+    if dept is not None and not conn.execute("SELECT 1 FROM departments WHERE id=? AND active=1",(dept,)).fetchone():
+        conn.close(); return error("Department not found",404)
+    conn.execute("INSERT INTO role_assignments(user_id,role,department_id,assigned_by,valid_from) VALUES(?,?,?,?,?)",
+                 (uid,role,dept,actor_id(),iso(utcnow())))
+    conn.execute("INSERT INTO admin_audit_logs(admin_id,action,target_user_id,authorization_ref,reason,created_at) VALUES(?,?,?,?,?,?)",
+                 (actor_id(),"ASSIGN_ROLE",uid,ref,reason,iso(utcnow())))
+    conn.commit(); conn.close()
+    return jsonify(success=True),201
+
+
+@ripple.post("/api/ripple/problems")
+@require_login
+def submit_problem():
+    conn=connect()
+    if not has_role(conn,"STUDENT"):
+        conn.close(); return error("Only authenticated students may submit problems",403)
+    data=request.get_json(silent=True) or {}
+    required=["title","description","department_id","affected_count","affected_groups","priority","visibility"]
+    missing=[k for k in required if data.get(k) in (None,"",[])]
+    if missing:
+        conn.close(); return error("Missing required fields: "+", ".join(missing))
+    title=str(data["title"]).strip()
+    desc=str(data["description"]).strip()
+    visibility=str(data["visibility"]).upper()
+    priority=str(data["priority"]).upper()
+    if not title or not desc or visibility not in {"PUBLIC","PRIVATE"} or priority not in {"LOW","MEDIUM","HIGH","CRITICAL"}:
+        conn.close(); return error("Invalid title, description, visibility, or priority")
+    try: affected=int(data["affected_count"])
+    except (TypeError,ValueError): conn.close(); return error("affected_count must be an integer")
+    if affected<1: conn.close(); return error("affected_count must be at least 1")
+    dept=conn.execute("SELECT * FROM departments WHERE id=? AND active=1",(data["department_id"],)).fetchone()
+    if not dept: conn.close(); return error("Department not found",404)
+    now=utcnow(); deadline=now+timedelta(hours=168)
+    req_c=bool(data.get("requires_council",True)); req_t=bool(data.get("requires_teacher",True))
+    cur=conn.execute("""INSERT INTO problems(submitter_id,department_id,title,description,affected_count,affected_groups,priority,visibility,location,attachments_json,submitted_at,proposal_deadline,status,requires_council,requires_teacher)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+      (actor_id(),dept["id"],title,desc,affected,json.dumps(data["affected_groups"]),priority,visibility,
+       (data.get("location") or "").strip(),json.dumps(data.get("attachments") or []),iso(now),iso(deadline),"PROPOSAL_WINDOW_OPEN",int(req_c),int(req_t)))
+    pid=cur.lastrowid; code=f"RPL-{now.year}-{pid:06d}"
+    conn.execute("UPDATE problems SET problem_code=? WHERE id=?",(code,pid))
+    audit(conn,pid,"PROBLEM_REGISTERED","Problem submitted by authenticated student",from_state=None,to_state="PROPOSAL_WINDOW_OPEN")
+    conn.commit()
+    row=conn.execute("SELECT * FROM problems WHERE id=?",(pid,)).fetchone()
+    result=serialize_problem(conn,row); conn.close()
+    return jsonify(problem=result,message="Problem registered. The proposal window closes exactly 168 hours after server submission."),201
+
+
+@ripple.get("/api/ripple/problems")
+@require_login
+def list_problems():
+    conn=connect()
+    roles=get_roles(conn,actor())
+    dept_ids={d for r,d in roles if d is not None}
+    is_student=any(r=="STUDENT" for r,d in roles)
+    is_global=any(r in {"PRINCIPAL","ED","SYS_ADMIN"} for r,d in roles)
+    rows=conn.execute("SELECT * FROM problems ORDER BY submitted_at DESC").fetchall()
+    result=[]
+    for p in rows:
+        if not problem_visible(conn,p): continue
+        if is_student and not is_global and p["submitter_id"]!=actor_id() and p["visibility"]=="PRIVATE": continue
+        if dept_ids and not is_global and p["department_id"] not in dept_ids and p["submitter_id"]!=actor_id() and p["visibility"]!="PUBLIC": continue
+        result.append(serialize_problem(conn,p))
+    conn.close(); return jsonify(result)
+
+
+@ripple.post("/api/ripple/problems/<pid>/solutions")
+@require_login
+def propose_solution(pid):
+    conn=connect(); p=problem_row(conn,pid)
+    if not p: conn.close(); return error("Problem not found",404)
+    uroles=get_roles(conn,actor())
+    role=next((r for r in ("COUNCIL","TEACHER") if any(x==r and (d is None or d==p["department_id"]) for x,d in uroles)),None)
+    if not role: conn.close(); return error("Only an authorized Council Member or Teacher in this problem's jurisdiction may propose",403)
+    if utcnow()>=datetime.fromisoformat(p["proposal_deadline"].replace("Z","+00:00")):
+        conn.close(); return error("Proposal deadline has passed; submissions at or after the deadline are rejected",422)
+    if p["status"]!="PROPOSAL_WINDOW_OPEN": conn.close(); return error("Proposal window is not open",409)
+    data=request.get_json(silent=True) or {}
+    fields=["title","approach","estimated_cost","estimated_days","resources"]
+    if any(data.get(k) in (None,"") for k in fields): conn.close(); return error("Title, approach, cost, timeline, and resources are required")
+    try: days=int(data["estimated_days"])
+    except (TypeError,ValueError): conn.close(); return error("estimated_days must be an integer")
+    if days<1: conn.close(); return error("estimated_days must be positive")
+    sid="SOL-"+uuid.uuid4().hex[:12].upper(); now=iso(utcnow())
+    conn.execute("""INSERT INTO solutions(id,problem_id,author_id,author_role,title,approach,estimated_cost,estimated_days,resources,submitted_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)""",(sid,p["id"],actor_id(),role,str(data["title"]).strip(),str(data["approach"]).strip(),str(data["estimated_cost"]).strip(),days,str(data["resources"]).strip(),now))
+    payload={k:data[k] for k in fields}
+    conn.execute("INSERT INTO solution_versions(solution_id,version,payload_json,created_by,created_at) VALUES(?,?,?,?,?)",(sid,1,json.dumps(payload),actor_id(),now))
+    if role=="COUNCIL" and p["requires_council"]:
+        conn.execute("UPDATE problems SET council_req_met=1 WHERE id=?",(p["id"],))
+    if role=="TEACHER" and p["requires_teacher"]:
+        conn.execute("UPDATE problems SET teacher_req_met=1 WHERE id=?",(p["id"],))
+    audit(conn,p["id"],"SOLUTION_SUBMITTED","Structured proposal submitted",sid,p["status"],p["status"])
+    conn.commit(); conn.close(); return jsonify(success=True,solution_id=sid),201
+
+
+@ripple.post("/api/ripple/problems/<pid>/close-window")
+@require_login
+def close_window(pid):
+    conn=connect(); p=problem_row(conn,pid)
+    if not p: conn.close(); return error("Problem not found",404)
+    if not has_role(conn,"HOD",p["department_id"]): conn.close(); return error("Department HOD role required",403)
+    if utcnow()<datetime.fromisoformat(p["proposal_deadline"].replace("Z","+00:00")):
+        conn.close(); return error("The 168-hour proposal window has not closed",409)
+    if p["status"]!="PROPOSAL_WINDOW_OPEN": conn.close(); return error("Problem is not awaiting closure",409)
+    count=conn.execute("SELECT COUNT(*) n FROM solutions WHERE problem_id=?",(p["id"],)).fetchone()["n"]
+    if count==0:
+        conn.execute("UPDATE problems SET status='HOD_NO_PROPOSAL_REVIEW' WHERE id=?",(p["id"],))
+        audit(conn,p["id"],"ZERO_PROPOSAL_REVIEW_REQUIRED","No valid proposals received; documented HOD action and Higher Authority review required",from_state=p["status"],to_state="HOD_NO_PROPOSAL_REVIEW")
+        conn.commit(); conn.close(); return jsonify(success=True,valid_proposals=0,shortlist_quota=0,status="HOD_NO_PROPOSAL_REVIEW")
+    k=min(count,max(2,int((0.20*count)+0.999999)))
+    conn.execute("UPDATE problems SET status='HOD_SHORTLISTING' WHERE id=?",(p["id"],))
+    audit(conn,p["id"],"PROPOSAL_WINDOW_CLOSED",f"{count} valid proposals; required shortlist count {k}",from_state=p["status"],to_state="HOD_SHORTLISTING")
+    conn.commit(); conn.close(); return jsonify(success=True,valid_proposals=count,shortlist_quota=k,status="HOD_SHORTLISTING")
+
+
+@ripple.post("/api/ripple/problems/<pid>/shortlist")
+@require_login
+def shortlist(pid):
+    conn=connect(); p=problem_row(conn,pid)
+    if not p: conn.close(); return error("Problem not found",404)
+    if not has_role(conn,"HOD",p["department_id"]): conn.close(); return error("Department HOD role required",403)
+    if p["status"]!="HOD_SHORTLISTING": conn.close(); return error("Problem is not in HOD shortlisting",409)
+    data=request.get_json(silent=True) or {}; selected=data.get("selected") or []; overall=(data.get("comments") or "").strip()
+    rows=conn.execute("SELECT id FROM solutions WHERE problem_id=? ORDER BY submitted_at",(p["id"],)).fetchall()
+    n=len(rows); k=min(n,max(2,(n+4)//5))
+    if len(selected)!=k or len(set(x.get("solution_id") for x in selected))!=k:
+        conn.close(); return error(f"Exactly {k} unique proposals must be selected")
+    valid={r["id"] for r in conn.execute("SELECT id FROM solutions WHERE problem_id=?",(p["id"],))}
+    if any(x.get("solution_id") not in valid or not str(x.get("reason") or "").strip() for x in selected):
+        conn.close(); return error("Every selected proposal must belong to this problem and include a written reason")
+    conn.execute("UPDATE solutions SET is_shortlisted=0,shortlist_rank=NULL,shortlist_reason=NULL WHERE problem_id=?",(p["id"],))
+    for rank,item in enumerate(selected,1):
+        conn.execute("UPDATE solutions SET is_shortlisted=1,shortlist_rank=?,shortlist_reason=? WHERE id=? AND problem_id=?",
+                     (rank,item["reason"].strip(),item["solution_id"],p["id"]))
+    conn.execute("UPDATE problems SET status='HIGHER_AUTHORITY_REVIEW' WHERE id=?",(p["id"],))
+    audit(conn,p["id"],"HOD_SHORTLIST_FORWARDED",overall or "HOD shortlist forwarded with per-proposal rationale",from_state=p["status"],to_state="HIGHER_AUTHORITY_REVIEW")
+    conn.commit(); conn.close(); return jsonify(success=True,shortlist_count=k),200
+
+
+def authority_action(pid, allowed_role, actions, next_states):
+    conn=connect(); p=problem_row(conn,pid)
+    if not p: conn.close(); return error("Problem not found",404)
+    if not has_role(conn,allowed_role,p["department_id"] if allowed_role in {"HOD","HIGHER_AUTH"} else None):
+        conn.close(); return error(f"{allowed_role} role required",403)
+    data=request.get_json(silent=True) or {}; action=str(data.get("action") or "").upper()
+    comments=str(data.get("comments") or "").strip(); solution_id=data.get("solution_id")
+    if action not in actions or not comments:
+        conn.close(); return error("A permitted action and mandatory written rationale are required")
+    if action=="APPROVE" and allowed_role=="PRINCIPAL" or action=="APPROVE" and allowed_role=="ED":
+        if not solution_id or not conn.execute("SELECT 1 FROM solutions WHERE id=? AND problem_id=?",(solution_id,p["id"])).fetchone():
+            conn.close(); return error("A valid winning solution_id is required")
+    if allowed_role=="HIGHER_AUTH" and p["status"]!="HIGHER_AUTHORITY_REVIEW":
+        conn.close(); return error("Case is not in Higher Authority review",409)
+    if allowed_role=="PRINCIPAL" and p["status"]!="PRINCIPAL_REVIEW":
+        conn.close(); return error("Case is not in Principal review",409)
+    if allowed_role=="ED" and p["status"]!="ED_ESCALATED_REVIEW":
+        conn.close(); return error("Only Principal-escalated cases enter the ED queue",403)
+    if allowed_role=="HIGHER_AUTH" and action=="REJECT":
+        conn.close(); return error("Higher Authority cannot reject; only Principal issues formal rejection",403)
+    if allowed_role=="PRINCIPAL" and action=="ESCALATE" and not comments:
+        conn.close(); return error("Escalation justification is mandatory")
+    state=next_states[action]
+    if action=="APPROVE":
+        conn.execute("UPDATE solutions SET status='APPROVED' WHERE id=?",(solution_id,))
+        conn.execute("UPDATE solutions SET status='NOT_SELECTED' WHERE problem_id=? AND id<>?",(p["id"],solution_id))
+        if allowed_role=="PRINCIPAL" or allowed_role=="ED":
+            task="TASK-"+uuid.uuid4().hex[:10].upper()
+            conn.execute("INSERT OR IGNORE INTO implementation_tasks(id,problem_id,solution_id,owner_user_id,team_name) VALUES(?,?,?,?,?)",
+                         (task,p["id"],solution_id,data.get("owner_user_id"),data.get("team_name")))
+            state="IMPLEMENTATION_ASSIGNED"
+    conn.execute("UPDATE problems SET status=? WHERE id=?",(state,p["id"]))
+    audit(conn,p["id"],allowed_role+"_"+action,comments,solution_id,p["status"],state)
+    conn.commit(); conn.close(); return jsonify(success=True,status=state),200
+
+
+@ripple.post("/api/ripple/problems/<pid>/higher-authority")
+@require_login
+def higher_authority(pid):
+    return authority_action(pid,"HIGHER_AUTH",{"FORWARD","RETURN","REQUEST_INFO"},
+       {"FORWARD":"PRINCIPAL_REVIEW","RETURN":"REVISION_REQUESTED","REQUEST_INFO":"INFO_REQUESTED"})
+
+
+@ripple.post("/api/ripple/problems/<pid>/principal")
+@require_login
+def principal_decision(pid):
+    return authority_action(pid,"PRINCIPAL",{"APPROVE","REJECT","RETURN","REQUEST_INFO","ESCALATE"},
+       {"APPROVE":"APPROVED_PENDING_ASSIGNMENT","REJECT":"REJECTED_CLOSED","RETURN":"REVISION_REQUESTED","REQUEST_INFO":"INFO_REQUESTED","ESCALATE":"ED_ESCALATED_REVIEW"})
+
+
+@ripple.post("/api/ripple/problems/<pid>/executive-director")
+@require_login
+def executive_decision(pid):
+    return authority_action(pid,"ED",{"APPROVE","REJECT","RETURN"},
+       {"APPROVE":"APPROVED_PENDING_ASSIGNMENT","REJECT":"REJECTED_CLOSED","RETURN":"PRINCIPAL_REVIEW"})
+
+
+@ripple.post("/api/ripple/tasks/<task_id>/status")
+@require_login
+def update_task(task_id):
+    conn=connect(); task=conn.execute("SELECT * FROM implementation_tasks WHERE id=?",(task_id,)).fetchone()
+    if not task: conn.close(); return error("Task not found",404)
+    if not has_role(conn,"IMPL_TEAM") and not has_role(conn,"PRINCIPAL") and not has_role(conn,"ED"):
+        conn.close(); return error("Implementation Team role required",403)
+    data=request.get_json(silent=True) or {}; state=str(data.get("status") or "").upper()
+    if state not in TASK_STATES-{"COMPLETED"}: conn.close(); return error("Invalid implementation status",400)
+    note=str(data.get("note") or "").strip()
+    if state=="ON_HOLD" and not note: conn.close(); return error("Blocker description is mandatory for ON_HOLD",400)
+    if state=="VERIFICATION_REQUIRED":
+        evidence=conn.execute("SELECT COUNT(*) n FROM evidence WHERE task_id=?",(task_id,)).fetchone()["n"]
+        if evidence<1: conn.close(); return error("Completion evidence is required before verification",409)
+    conn.execute("UPDATE implementation_tasks SET status=?,blocker_notes=CASE WHEN ?='ON_HOLD' THEN ? ELSE blocker_notes END WHERE id=?",
+                 (state,state,note,task_id))
+    audit(conn,task["problem_id"],"IMPLEMENTATION_"+state,note or "Implementation status updated",task["solution_id"],task["status"],state)
+    conn.commit(); conn.close(); return jsonify(success=True,status=state)
+
+
+@ripple.post("/api/ripple/tasks/<task_id>/evidence")
+@require_login
+def add_evidence(task_id):
+    conn=connect(); task=conn.execute("SELECT * FROM implementation_tasks WHERE id=?",(task_id,)).fetchone()
+    if not task: conn.close(); return error("Task not found",404)
+    if not has_role(conn,"IMPL_TEAM"): conn.close(); return error("Implementation Team role required",403)
+    data=request.get_json(silent=True) or {}
+    name=str(data.get("file_name") or "").strip(); uri=str(data.get("file_uri") or "").strip()
+    desc=str(data.get("description") or "").strip(); digest=str(data.get("sha256") or "").lower()
+    if not name or not uri or not desc or len(digest)!=64 or any(c not in "0123456789abcdef" for c in digest):
+        conn.close(); return error("File name, storage URI, description, and valid SHA-256 digest are required")
+    eid=uuid.uuid4().hex
+    conn.execute("INSERT INTO evidence(id,task_id,uploaded_by,file_name,file_uri,file_hash_sha256,description,uploaded_at) VALUES(?,?,?,?,?,?,?,?)",
+                 (eid,task_id,actor_id(),name,uri,digest,desc,iso(utcnow())))
+    audit(conn,task["problem_id"],"EVIDENCE_UPLOADED","Evidence metadata and SHA-256 digest recorded",task["solution_id"])
+    conn.commit(); conn.close(); return jsonify(success=True,evidence_id=eid),201
+
+
+@ripple.post("/api/ripple/tasks/<task_id>/verify")
+@require_login
+def verify_task(task_id):
+    conn=connect(); task=conn.execute("SELECT * FROM implementation_tasks WHERE id=?",(task_id,)).fetchone()
+    if not task: conn.close(); return error("Task not found",404)
+    if not has_role(conn,"VERIFIER"): conn.close(); return error("Authorized independent Verifier role required",403)
+    if task["status"]!="VERIFICATION_REQUIRED": conn.close(); return error("Task is not awaiting verification",409)
+    if not conn.execute("SELECT 1 FROM evidence WHERE task_id=?",(task_id,)).fetchone():
+        conn.close(); return error("Evidence is required",409)
+    data=request.get_json(silent=True) or {}; outcome=str(data.get("outcome") or "").upper(); remarks=str(data.get("remarks") or "").strip()
+    if outcome not in {"PASS","FAIL"} or not remarks: conn.close(); return error("PASS/FAIL outcome and remarks are required")
+    now=iso(utcnow()); vid=uuid.uuid4().hex
+    conn.execute("INSERT INTO verification_records(id,task_id,verifier_id,outcome,remarks,verified_at) VALUES(?,?,?,?,?,?)",
+                 (vid,task_id,actor_id(),outcome,remarks,now))
+    new_status="COMPLETED" if outcome=="PASS" else "IN_PROGRESS"
+    conn.execute("UPDATE implementation_tasks SET status=? WHERE id=?",(new_status,task_id))
+    conn.execute("UPDATE problems SET status=? WHERE id=?",
+                 ("RESOLVED" if outcome=="PASS" else "IMPLEMENTATION_IN_PROGRESS",task["problem_id"]))
+    audit(conn,task["problem_id"],"VERIFICATION_"+outcome,remarks,task["solution_id"],task["status"],new_status)
+    conn.commit(); conn.close(); return jsonify(success=True,task_status=new_status,problem_status="RESOLVED" if outcome=="PASS" else "IMPLEMENTATION_IN_PROGRESS")
+
+
+@ripple.get("/api/ripple/notifications")
+@require_login
+def ripple_notifications():
+    conn=connect()
+    rows=conn.execute("SELECT * FROM notifications WHERE recipient_id=? ORDER BY created_at DESC LIMIT 100",(actor_id(),)).fetchall()
+    result=[dict(r) for r in rows]
+    for item in result: item["payload"]=json.loads(item.pop("payload_json"))
+    conn.close(); return jsonify(result)
