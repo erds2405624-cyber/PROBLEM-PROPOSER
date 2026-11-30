@@ -742,8 +742,11 @@ def problem_dossier(pid):
     problem=serialize_problem(conn,p)
     student_only=student and not any(r in {"COUNCIL","TEACHER","HOD","HIGHER_AUTH","PRINCIPAL","ED","IMPL_TEAM","VERIFIER"} for r,d in roles)
     solution_query="SELECT * FROM solutions WHERE problem_id=? ORDER BY submitted_at"
-    if student_only and p["status"] not in {"RESOLVED","REJECTED_CLOSED"}:
-        solutions=[]
+    if student_only:
+        if p["status"]=="RESOLVED":
+            solutions=conn.execute("SELECT * FROM solutions WHERE problem_id=? AND status='APPROVED' ORDER BY submitted_at",(p["id"],)).fetchall()
+        else:
+            solutions=[]
     else:
         solutions=conn.execute(solution_query,(p["id"],)).fetchall()
     items=[]
