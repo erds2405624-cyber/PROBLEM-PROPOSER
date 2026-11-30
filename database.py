@@ -4,9 +4,9 @@ import json
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash, check_password_hash
 
-DB_PATH = os.path.join(os.path.dirname(__file__), 'council_system.db')
-CAMPUS_VOICE_DB_PATH = os.path.join(os.path.dirname(__file__), 'campus_voice.db')
-STUDENTS_JSON_PATH = os.path.join(os.path.dirname(__file__), 'students.json')
+DB_PATH = os.environ.get('LEGACY_DB_PATH', os.path.join(os.path.dirname(__file__), 'council_system.db'))
+CAMPUS_VOICE_DB_PATH = os.environ.get('CAMPUS_VOICE_DB_PATH', os.path.join(os.path.dirname(__file__), 'campus_voice.db'))
+STUDENTS_JSON_PATH = os.environ.get('STUDENTS_JSON_PATH', os.path.join(os.path.dirname(__file__), 'students.json'))
 
 def get_db_connection():
     conn = sqlite3.connect(DB_PATH)
