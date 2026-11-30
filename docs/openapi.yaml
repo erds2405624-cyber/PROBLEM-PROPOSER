@@ -1,0 +1,288 @@
+openapi: 3.1.0
+info:
+  title: RIPPLE Institutional Problem Reporting and Resolution API
+  version: 2.0.0
+  description: >
+    Role- and department-scoped API for authenticated problem intake, seven-day
+    proposal collection, hierarchical governance, implementation, and independent
+    verification. Institutional policy decisions OD-01 through OD-08 remain gated.
+servers:
+  - url: /
+security:
+  - sessionCookie: []
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+    Problem:
+      type: object
+      required: [problem_code, title, description, department_id, submitted_at, proposal_deadline, status]
+      properties:
+        problem_code: { type: string, pattern: '^RPL-[0-9]{4}-[0-9]{6}$' }
+        title: { type: string }
+        description: { type: string }
+        department_id: { type: integer }
+        affected_count: { type: integer, minimum: 1 }
+        affected_groups: { type: array, items: { type: string } }
+        priority: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        visibility: { type: string, enum: [PUBLIC, PRIVATE] }
+        submitted_at: { type: string, format: date-time }
+        proposal_deadline: { type: string, format: date-time, description: Exactly 168 hours after server submission }
+        status: { type: string }
+    ProposalInput:
+      type: object
+      required: [title, approach, estimated_cost, estimated_days, resources]
+      properties:
+        title: { type: string }
+        approach: { type: string }
+        estimated_cost: { type: string }
+        estimated_days: { type: integer, minimum: 1 }
+        resources: { type: string }
+    Rationale:
+      type: object
+      required: [comments]
+      properties:
+        comments: { type: string, minLength: 1 }
+paths:
+  /health:
+    get:
+      security: []
+      summary: Hosting health check
+      responses:
+        '200': { description: Service healthy }
+  /api/ripple/me:
+    get:
+      summary: Current authenticated identity, roles and scopes
+      responses:
+        '200': { description: Identity and assigned scopes }
+        '401': { description: Authentication required }
+  /api/ripple/departments:
+    get:
+      summary: Active department and jurisdiction directory
+      responses:
+        '200': { description: Department directory }
+  /api/ripple/problems:
+    get:
+      summary: List cases visible to the current role and scope
+      responses:
+        '200': { description: Scoped case list }
+    post:
+      summary: Student problem intake
+      description: Server generates the identifier, UTC timestamp and 168-hour deadline. Jurisdiction rules come from the department configuration, not the client.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Problem'
+      responses:
+        '201': { description: Problem registered }
+        '401': { description: Authentication required }
+        '403': { description: Student role required }
+        '400': { description: Invalid intake fields }
+  /api/ripple/problems/{problemId}/dossier:
+    parameters:
+      - in: path
+        name: problemId
+        required: true
+        schema: { type: string }
+    get:
+      summary: Authorized case dossier, proposals, implementation and audit timeline
+      responses:
+        '200': { description: Role-redacted dossier }
+        '403': { description: Outside authorized scope }
+        '404': { description: Problem not found }
+  /api/ripple/problems/{problemId}/solutions:
+    parameters:
+      - in: path
+        name: problemId
+        required: true
+        schema: { type: string }
+    post:
+      summary: Submit a Council or Teacher proposal during the open 168-hour window
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalInput' }
+      responses:
+        '201': { description: Proposal submitted }
+        '422': { description: Proposal window closed }
+        '403': { description: Unauthorized role or department }
+  /api/ripple/problems/{problemId}/solicit:
+    post:
+      summary: HOD request for a missing Council or Teacher contribution
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [group, comments]
+              properties:
+                group: { type: string, enum: [COUNCIL, TEACHER] }
+                comments: { type: string, minLength: 1 }
+      responses:
+        '200': { description: In-app requests dispatched }
+        '403': { description: HOD role required }
+  /api/ripple/problems/{problemId}/close-window:
+    post:
+      summary: HOD manual deadline closure (server deadline must have elapsed)
+      responses:
+        '200': { description: Window closed and shortlist quota returned }
+        '409': { description: Window not yet closed or already processed }
+  /api/ripple/problems/{problemId}/shortlist:
+    post:
+      summary: HOD locks exact mathematical shortlist and rationale
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [selected, comments]
+              properties:
+                selected:
+                  type: array
+                  items:
+                    type: object
+                    required: [solution_id, reason]
+                    properties:
+                      solution_id: { type: string }
+                      reason: { type: string, minLength: 1 }
+                comments: { type: string, minLength: 1 }
+      responses:
+        '200': { description: Shortlist forwarded to Higher Authority }
+        '400': { description: Quota or rationale mismatch }
+        '403': { description: HOD role required }
+  /api/ripple/problems/{problemId}/higher-authority:
+    post:
+      summary: Higher Authority forward, return or request information
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, comments]
+              properties:
+                action: { type: string, enum: [FORWARD, RETURN, REQUEST_INFO] }
+                solution_id: { type: string }
+                comments: { type: string, minLength: 1 }
+      responses:
+        '200': { description: Review action recorded }
+        '403': { description: Higher Authority role required }
+  /api/ripple/problems/{problemId}/principal:
+    post:
+      summary: Principal approve, reject, return, request information or escalate to ED
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, comments]
+              properties:
+                action: { type: string, enum: [APPROVE, REJECT, RETURN, REQUEST_INFO, ESCALATE] }
+                solution_id: { type: string }
+                team_name: { type: string }
+                owner_user_id: { type: string }
+                target_date: { type: string, format: date }
+                comments: { type: string, minLength: 1 }
+      responses:
+        '200': { description: Principal decision recorded }
+        '403': { description: Principal role required }
+  /api/ripple/problems/{problemId}/executive-director:
+    post:
+      summary: Executive Director binding decision on Principal-escalated cases only
+      responses:
+        '200': { description: Executive decision recorded }
+        '403': { description: Case not escalated or ED role required }
+  /api/ripple/tasks:
+    get:
+      summary: List implementation tasks visible to the current scope
+      responses:
+        '200': { description: Scoped task list }
+  /api/ripple/tasks/{taskId}/status:
+    post:
+      summary: Implementation Team status transition
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [IN_PROGRESS, ON_HOLD, VERIFICATION_REQUIRED] }
+                note: { type: string }
+      responses:
+        '200': { description: Task updated }
+        '409': { description: Invalid transition or evidence missing }
+  /api/ripple/tasks/{taskId}/evidence:
+    post:
+      summary: Register evidence metadata and SHA-256 digest
+      description: This baseline endpoint records metadata only. It is not a binary upload service.
+      responses:
+        '201': { description: Evidence metadata recorded }
+        '409': { description: Task not in active implementation }
+  /api/ripple/tasks/{taskId}/verify:
+    post:
+      summary: Independent Verifier PASS or FAIL
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outcome, remarks]
+              properties:
+                outcome: { type: string, enum: [PASS, FAIL] }
+                remarks: { type: string, minLength: 1 }
+      responses:
+        '200': { description: Verification recorded }
+        '403': { description: Independent department Verifier required }
+  /api/ripple/notifications:
+    get:
+      summary: Current user's in-app notifications
+      responses:
+        '200': { description: Notification list }
+  /api/ripple/notifications/{notificationId}/read:
+    post:
+      summary: Mark an owned notification as read
+      responses:
+        '200': { description: Notification marked read }
+        '404': { description: Notification not found }
+  /api/ripple/admin/departments:
+    post:
+      summary: Create a department with audit reason and authorization reference
+      responses:
+        '201': { description: Department created }
+        '403': { description: System Administrator role required }
+  /api/ripple/admin/jurisdictions:
+    post:
+      summary: Configure Council and Teacher contribution requirements per department
+      responses:
+        '200': { description: Jurisdiction saved and audited }
+        '403': { description: System Administrator role required }
+  /api/ripple/admin/role-assignments:
+    post:
+      summary: Assign scoped institutional roles with authorization reference and audit reason
+      responses:
+        '201': { description: Role assignment created }
+        '403': { description: System Administrator role required }
+  /api/ripple/admin/campus-voice/profile:
+    post:
+      summary: Read-only Campus Voice database schema discovery
+      description: No data is migrated. Migration strategy remains subject to OD-06.
+      responses:
+        '200': { description: Schema profile or database-not-found report }
+        '403': { description: System Administrator role required }
