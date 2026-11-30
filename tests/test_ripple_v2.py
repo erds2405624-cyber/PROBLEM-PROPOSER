@@ -112,3 +112,98 @@ def test_system_admin_cannot_execute_governance_shortlist(client):
         sess["user"] = {"id": "admin-2", "email": "admin@school.test", "name": "Admin", "role": "Admin"}
     response = client.post(f"/api/ripple/problems/{problem}/shortlist", json={"selected": [], "comments": "Not allowed"})
     assert response.status_code == 403
+
+
+def _assign_role(user_id, role, department_id=2):
+    conn = sqlite3.connect(ripple_v2.DB_PATH)
+    conn.execute(
+        "INSERT INTO role_assignments(user_id,role,department_id,assigned_by,valid_from) VALUES(?,?,?,?,?)",
+        (user_id, role, department_id, "admin-test", datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
+    )
+    conn.commit()
+    conn.close()
+
+
+def _login_as(client, user_id, role="Council"):
+    with client.session_transaction() as sess:
+        sess["user"] = {"id": user_id, "email": user_id + "@school.test", "name": user_id, "role": role}
+
+
+def test_full_governance_to_verified_resolution(client):
+    created = submit_private_problem(client, "student-full")
+    assert created.status_code == 201
+    problem = created.get_json()["problem"]
+    code = problem["problem_code"]
+
+    for uid, role, dept in [
+        ("council-full", "COUNCIL", 2), ("teacher-full", "TEACHER", 2),
+        ("hod-full", "HOD", 2), ("ha-full", "HIGHER_AUTH", 2),
+        ("principal-full", "PRINCIPAL", None), ("impl-full", "IMPL_TEAM", 2),
+        ("verifier-full", "VERIFIER", 2)
+    ]:
+        _assign_role(uid, role, dept)
+
+    _login_as(client, "council-full")
+    council = client.post(f"/api/ripple/problems/{code}/solutions", json={
+        "title": "Council lighting plan", "approach": "Replace the fixtures.",
+        "estimated_cost": "INR 12000", "estimated_days": 10, "resources": "Facilities team"
+    })
+    assert council.status_code == 201
+
+    _login_as(client, "teacher-full", "Teacher")
+    teacher = client.post(f"/api/ripple/problems/{code}/solutions", json={
+        "title": "Faculty lighting plan", "approach": "Audit the circuits and replace fixtures.",
+        "estimated_cost": "INR 15000", "estimated_days": 12, "resources": "Electrical contractor"
+    })
+    assert teacher.status_code == 201
+
+    conn = sqlite3.connect(ripple_v2.DB_PATH)
+    conn.execute("UPDATE problems SET proposal_deadline=? WHERE problem_code=?",
+                 ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat().replace("+00:00", "Z"), code))
+    conn.commit()
+    conn.close()
+    ripple_v2.close_expired_windows()
+
+    _login_as(client, "hod-full", "Admin")
+    conn = sqlite3.connect(ripple_v2.DB_PATH)
+    solution_ids = [r[0] for r in conn.execute("SELECT id FROM solutions WHERE problem_id=(SELECT id FROM problems WHERE problem_code=?)", (code,))]
+    conn.close()
+    shortlisted = client.post(f"/api/ripple/problems/{code}/shortlist", json={
+        "selected": [{"solution_id": sid, "reason": "Meets feasibility and timeline criteria."} for sid in solution_ids],
+        "comments": "Both proposals meet the departmental shortlist threshold."
+    })
+    assert shortlisted.status_code == 200
+
+    _login_as(client, "ha-full", "Admin")
+    forwarded = client.post(f"/api/ripple/problems/{code}/higher-authority", json={
+        "action": "FORWARD", "comments": "Institutional suitability reviewed; forwarding to Principal."
+    })
+    assert forwarded.status_code == 200
+
+    _login_as(client, "principal-full", "Admin")
+    approved = client.post(f"/api/ripple/problems/{code}/principal", json={
+        "action": "APPROVE", "solution_id": solution_ids[0],
+        "team_name": "Facilities Implementation Team", "owner_user_id": "impl-full",
+        "target_date": "2027-01-15", "comments": "Approved for implementation with assigned owner."
+    })
+    assert approved.status_code == 200
+
+    conn = sqlite3.connect(ripple_v2.DB_PATH)
+    task_id = conn.execute("SELECT id FROM implementation_tasks WHERE problem_id=(SELECT id FROM problems WHERE problem_code=?)", (code,)).fetchone()[0]
+    conn.close()
+
+    _login_as(client, "impl-full", "Admin")
+    progress = client.post(f"/api/ripple/tasks/{task_id}/status", json={"status": "IN_PROGRESS", "note": "Work started."})
+    assert progress.status_code == 200
+    evidence = client.post(f"/api/ripple/tasks/{task_id}/evidence", json={
+        "file_name": "completion.pdf", "file_uri": "s3://institutional-evidence/completion.pdf",
+        "sha256": "a" * 64, "description": "Completion report"
+    })
+    assert evidence.status_code == 201
+
+    _login_as(client, "verifier-full", "Admin")
+    verified = client.post(f"/api/ripple/tasks/{task_id}/verify", json={
+        "outcome": "PASS", "remarks": "Evidence reviewed; work meets the approved scope."
+    })
+    assert verified.status_code == 200
+    assert verified.get_json()["problem_status"] == "RESOLVED"
