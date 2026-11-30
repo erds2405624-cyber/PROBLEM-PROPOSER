@@ -381,6 +381,9 @@ def propose_solution(pid):
     if role=="TEACHER" and p["requires_teacher"]:
         conn.execute("UPDATE problems SET teacher_req_met=1 WHERE id=?",(p["id"],))
     audit(conn,p["id"],"SOLUTION_SUBMITTED","Structured proposal submitted",sid,p["status"],p["status"])
+    recipients=conn.execute("SELECT user_id FROM role_assignments WHERE role='HOD' AND department_id=?",(p["department_id"],)).fetchall()
+    for recipient in recipients:
+        notify(conn,recipient["user_id"],p["id"],"NEW_PROPOSAL",{"problem_code":p["problem_code"],"solution_id":sid,"author_role":role})
     conn.commit(); conn.close(); return jsonify(success=True,solution_id=sid),201
 
 
@@ -514,6 +517,14 @@ def update_task(task_id):
         conn.close(); return error("Implementation Team role required",403)
     data=request.get_json(silent=True) or {}; state=str(data.get("status") or "").upper()
     if state not in TASK_STATES-{"COMPLETED"}: conn.close(); return error("Invalid implementation status",400)
+    problem=conn.execute("SELECT department_id FROM problems WHERE id=?",(task["problem_id"],)).fetchone()
+    if not has_role(conn,"IMPL_TEAM",problem["department_id"]) and not has_role(conn,"PRINCIPAL") and not has_role(conn,"ED"):
+        conn.close(); return error("Implementation Team assignment for this department required",403)
+    if task["owner_user_id"] and task["owner_user_id"]!=actor_id() and not has_role(conn,"PRINCIPAL") and not has_role(conn,"ED"):
+        conn.close(); return error("This implementation task is assigned to another owner",403)
+    allowed={"NOT_STARTED":{"IN_PROGRESS"},"IN_PROGRESS":{"ON_HOLD","VERIFICATION_REQUIRED"},"ON_HOLD":{"IN_PROGRESS"},"VERIFICATION_REQUIRED":set()}
+    if state not in allowed.get(task["status"],set()):
+        conn.close(); return error(f"Invalid task transition: {task['status']} to {state}",409)
     note=str(data.get("note") or "").strip()
     if state=="ON_HOLD" and not note: conn.close(); return error("Blocker description is mandatory for ON_HOLD",400)
     if state=="VERIFICATION_REQUIRED":
