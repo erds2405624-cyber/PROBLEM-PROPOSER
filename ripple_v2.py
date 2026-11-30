@@ -207,13 +207,13 @@ def close_expired_windows():
         count = conn.execute("SELECT COUNT(*) n FROM solutions WHERE problem_id=?", (p["id"],)).fetchone()["n"]
         target = "HOD_SHORTLISTING" if count else "HOD_NO_PROPOSAL_REVIEW"
         note = f"Server deadline closer closed the 168-hour window; {count} valid proposals."
-        conn.execute("UPDATE problems SET status=? WHERE id=? AND status='PROPOSAL_WINDOW_OPEN'", (target,p["id"]))
-        conn.execute("""INSERT INTO approval_history
-          (problem_id,actor_id,actor_role,action,from_state,to_state,comments,created_at)
-          VALUES(?,?,?,?,?,?,?,?)""",
-          (p["id"],"SYSTEM_DEADLINE_CLOSER","SYSTEM","PROPOSAL_WINDOW_AUTO_CLOSED",
-           "PROPOSAL_WINDOW_OPEN",target,note,now))
-        if conn.total_changes:
+        changed=conn.execute("UPDATE problems SET status=? WHERE id=? AND status='PROPOSAL_WINDOW_OPEN'", (target,p["id"]))
+        if changed.rowcount == 1:
+            conn.execute("""INSERT INTO approval_history
+              (problem_id,actor_id,actor_role,action,from_state,to_state,comments,created_at)
+              VALUES(?,?,?,?,?,?,?,?)""",
+              (p["id"],"SYSTEM_DEADLINE_CLOSER","SYSTEM","PROPOSAL_WINDOW_AUTO_CLOSED",
+               "PROPOSAL_WINDOW_OPEN",target,note,now))
             recipients = conn.execute("SELECT user_id FROM role_assignments WHERE role='HOD' AND department_id=?",(p["department_id"],)).fetchall()
             for recipient in recipients:
                 notify(conn,recipient["user_id"],p["id"],"PROPOSAL_WINDOW_CLOSED",
@@ -349,6 +349,8 @@ def list_problems():
     result=[]
     for p in rows:
         own=p["submitter_id"]==actor_id()
+        if any(r=="ED" and d is None for r,d in roles):
+            if p["status"]!="ED_ESCALATED_REVIEW": continue
         if is_global:
             pass
         elif is_student and not is_governance:
@@ -444,6 +446,8 @@ def shortlist(pid):
     data=request.get_json(silent=True) or {}; selected=data.get("selected") or []; overall=(data.get("comments") or "").strip()
     rows=conn.execute("SELECT id FROM solutions WHERE problem_id=? ORDER BY submitted_at",(p["id"],)).fetchall()
     n=len(rows); k=min(n,max(2,(n+4)//5))
+    if not overall:
+        conn.close(); return error("Overall HOD review commentary is mandatory")
     if len(selected)!=k or len(set(x.get("solution_id") for x in selected))!=k:
         conn.close(); return error(f"Exactly {k} unique proposals must be selected")
     valid={r["id"] for r in conn.execute("SELECT id FROM solutions WHERE problem_id=?",(p["id"],))}
@@ -467,9 +471,10 @@ def authority_action(pid, allowed_role, actions, next_states):
     comments=str(data.get("comments") or "").strip(); solution_id=data.get("solution_id")
     if action not in actions or not comments:
         conn.close(); return error("A permitted action and mandatory written rationale are required")
-    if action=="APPROVE" and allowed_role=="PRINCIPAL" or action=="APPROVE" and allowed_role=="ED":
-        if not solution_id or not conn.execute("SELECT 1 FROM solutions WHERE id=? AND problem_id=?",(solution_id,p["id"])).fetchone():
-            conn.close(); return error("A valid winning solution_id is required")
+    if action in {"APPROVE","RETURN","REQUEST_INFO"} and allowed_role in {"HIGHER_AUTH","PRINCIPAL","ED"}:
+        if action=="APPROVE" and allowed_role in {"PRINCIPAL","ED"} or action in {"RETURN","REQUEST_INFO"}:
+            if not solution_id or not conn.execute("SELECT 1 FROM solutions WHERE id=? AND problem_id=?",(solution_id,p["id"])).fetchone():
+                conn.close(); return error("Select the proposal this action concerns")
     if allowed_role=="HIGHER_AUTH" and p["status"]!="HIGHER_AUTHORITY_REVIEW":
         conn.close(); return error("Case is not in Higher Authority review",409)
     if allowed_role=="PRINCIPAL" and p["status"]!="PRINCIPAL_REVIEW":
@@ -481,13 +486,18 @@ def authority_action(pid, allowed_role, actions, next_states):
     if allowed_role=="PRINCIPAL" and action=="ESCALATE" and not comments:
         conn.close(); return error("Escalation justification is mandatory")
     state=next_states[action]
+    if action=="RETURN":
+        conn.execute("UPDATE solutions SET status='RETURNED' WHERE id=?",(solution_id,))
     if action=="APPROVE":
         conn.execute("UPDATE solutions SET status='APPROVED' WHERE id=?",(solution_id,))
         conn.execute("UPDATE solutions SET status='NOT_SELECTED' WHERE problem_id=? AND id<>?",(p["id"],solution_id))
-        if allowed_role=="PRINCIPAL" or allowed_role=="ED":
+        if allowed_role in {"PRINCIPAL","ED"}:
+            team_name=str(data.get("team_name") or "").strip()
+            if not team_name:
+                conn.close(); return error("An accountable implementation team must be named before approval can proceed")
             task="TASK-"+uuid.uuid4().hex[:10].upper()
-            conn.execute("INSERT OR IGNORE INTO implementation_tasks(id,problem_id,solution_id,owner_user_id,team_name) VALUES(?,?,?,?,?)",
-                         (task,p["id"],solution_id,data.get("owner_user_id"),data.get("team_name")))
+            conn.execute("INSERT OR IGNORE INTO implementation_tasks(id,problem_id,solution_id,owner_user_id,team_name,target_date) VALUES(?,?,?,?,?,?)",
+                         (task,p["id"],solution_id,data.get("owner_user_id"),team_name,data.get("target_date")))
             state="IMPLEMENTATION_ASSIGNED"
     conn.execute("UPDATE problems SET status=? WHERE id=?",(state,p["id"]))
     audit(conn,p["id"],allowed_role+"_"+action,comments,solution_id,p["status"],state)
@@ -681,7 +691,10 @@ def revise_solution(solution_id):
     now=iso(utcnow())
     conn.execute("INSERT INTO solution_versions(solution_id,version,payload_json,created_by,created_at,reviewer_comment) VALUES(?,?,?,?,?,?)",(solution_id,version,json.dumps(payload),actor_id(),now,"Resubmitted after review"))
     conn.execute("UPDATE solutions SET title=?,approach=?,estimated_cost=?,estimated_days=?,resources=?,current_version=?,status='RESUBMITTED' WHERE id=?",(str(data["title"]).strip(),str(data["approach"]).strip(),str(data["estimated_cost"]).strip(),days,str(data["resources"]).strip(),version,solution_id))
-    audit(conn,p["id"],"SOLUTION_REVISION_SUBMITTED",f"Proposal revised as version {version}",solution_id,p["status"],p["status"])
+    last=conn.execute("SELECT actor_role FROM approval_history WHERE problem_id=? ORDER BY id DESC LIMIT 1",(p["id"],)).fetchone()
+    return_state="PRINCIPAL_REVIEW" if last and last["actor_role"] in {"PRINCIPAL","ED"} else "HIGHER_AUTHORITY_REVIEW"
+    conn.execute("UPDATE problems SET status=? WHERE id=?",(return_state,p["id"]))
+    audit(conn,p["id"],"SOLUTION_REVISION_SUBMITTED",f"Proposal revised as version {version}",solution_id,p["status"],return_state)
     conn.commit(); conn.close()
     return jsonify(success=True,version=version),200
 
