@@ -29,6 +29,23 @@ from ripple_v2 import ripple as ripple_v2_blueprint, init_ripple_db
 init_ripple_db()
 app.register_blueprint(ripple_v2_blueprint)
 
+# The deadline closer also runs independently of user traffic. Its database writes
+# are idempotent, so multiple web workers cannot double-close a case or duplicate reminders.
+_ripple_scheduler = None
+_scheduler_enabled = os.environ.get(
+    'ENABLE_RIPPLE_SCHEDULER', 'true' if os.environ.get('PORT') else 'false'
+).lower() == 'true'
+if _scheduler_enabled:
+    from apscheduler.schedulers.background import BackgroundScheduler
+    from ripple_v2 import close_expired_windows
+    _ripple_scheduler = BackgroundScheduler(timezone='UTC')
+    _ripple_scheduler.add_job(
+        close_expired_windows, 'interval', minutes=1,
+        id='ripple_deadline_closer', max_instances=1, coalesce=True,
+        replace_existing=True
+    )
+    _ripple_scheduler.start()
+
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
