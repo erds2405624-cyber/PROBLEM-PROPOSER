@@ -450,7 +450,7 @@ def list_problems():
     roles=get_roles(conn,actor())
     dept_ids={d for r,d in roles if d is not None}
     is_student=any(r=="STUDENT" for r,d in roles)
-    is_global=any(r in {"PRINCIPAL","ED","SYS_ADMIN"} and d is None for r,d in roles)
+    is_global=any(r in {"PRINCIPAL","ED"} and d is None for r,d in roles)
     is_governance=any(r in {"COUNCIL","TEACHER","HOD","HIGHER_AUTH","IMPL_TEAM","VERIFIER"} for r,d in roles)
     rows=conn.execute("SELECT * FROM problems ORDER BY submitted_at DESC").fetchall()
     result=[]
@@ -728,7 +728,7 @@ def problem_dossier(pid):
         conn.close(); return error("Problem not found",404)
     roles=get_roles(conn,actor())
     dept_ids={d for _,d in roles if d is not None}
-    global_access=any(r in {"PRINCIPAL","ED","SYS_ADMIN"} and d is None for r,d in roles)
+    global_access=any(r in {"PRINCIPAL","ED"} and d is None for r,d in roles)
     own=p["submitter_id"]==actor_id()
     student=any(r=="STUDENT" for r,d in roles)
     if any(r=="ED" and d is None for r,d in roles) and p["status"]!="ED_ESCALATED_REVIEW":
