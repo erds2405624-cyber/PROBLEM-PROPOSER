@@ -587,12 +587,13 @@ def authority_action(pid, allowed_role, actions, next_states):
     if action=="RETURN":
         conn.execute("UPDATE solutions SET status='RETURNED' WHERE id=?",(solution_id,))
     if action=="APPROVE":
+        team_name=str(data.get("team_name") or "").strip()
+        target_date=str(data.get("target_date") or "").strip()
+        if allowed_role in {"PRINCIPAL","ED"} and (not team_name or not target_date):
+            conn.close(); return error("Implementation team and target completion date are mandatory for approval")
         conn.execute("UPDATE solutions SET status='APPROVED' WHERE id=?",(solution_id,))
         conn.execute("UPDATE solutions SET status='NOT_SELECTED' WHERE problem_id=? AND id<>?",(p["id"],solution_id))
         if allowed_role in {"PRINCIPAL","ED"}:
-            team_name=str(data.get("team_name") or "").strip()
-            if not team_name:
-                conn.close(); return error("An accountable implementation team must be named before approval can proceed")
             task="TASK-"+uuid.uuid4().hex[:10].upper()
             conn.execute("INSERT OR IGNORE INTO implementation_tasks(id,problem_id,solution_id,owner_user_id,team_name,target_date) VALUES(?,?,?,?,?,?)",
                          (task,p["id"],solution_id,data.get("owner_user_id"),team_name,data.get("target_date")))
@@ -631,7 +632,7 @@ def update_task(task_id):
     data=request.get_json(silent=True) or {}; state=str(data.get("status") or "").upper()
     if state not in TASK_STATES-{"COMPLETED"}: conn.close(); return error("Invalid implementation status",400)
     problem=conn.execute("SELECT department_id FROM problems WHERE id=?",(task["problem_id"],)).fetchone()
-    if not has_role(conn,"IMPL_TEAM",problem["department_id"]) and not has_role(conn,"PRINCIPAL") and not has_role(conn,"ED"):
+    if not has_role(conn,"IMPL_TEAM",problem["department_id"]):
         conn.close(); return error("Implementation Team assignment for this department required",403)
     if task["owner_user_id"] and task["owner_user_id"]!=actor_id() and not has_role(conn,"PRINCIPAL") and not has_role(conn,"ED"):
         conn.close(); return error("This implementation task is assigned to another owner",403)
@@ -678,7 +679,8 @@ def add_evidence(task_id):
 def verify_task(task_id):
     conn=connect(); task=conn.execute("SELECT * FROM implementation_tasks WHERE id=?",(task_id,)).fetchone()
     if not task: conn.close(); return error("Task not found",404)
-    if not has_role(conn,"VERIFIER"): conn.close(); return error("Authorized independent Verifier role required",403)
+    problem=conn.execute("SELECT department_id FROM problems WHERE id=?",(task["problem_id"],)).fetchone()
+    if not has_role(conn,"VERIFIER",problem["department_id"]): conn.close(); return error("Authorized department-scoped independent Verifier role required",403)
     if task["status"]!="VERIFICATION_REQUIRED": conn.close(); return error("Task is not awaiting verification",409)
     evidence_rows=conn.execute("SELECT uploaded_by FROM evidence WHERE task_id=?",(task_id,)).fetchall()
     if not evidence_rows:
