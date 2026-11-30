@@ -135,7 +135,7 @@ def get_roles(conn, user):
         (uid, iso(utcnow()), iso(utcnow()))
     ).fetchall()
     roles = {(r["role"], r["department_id"]) for r in rows}
-    legacy = {"Student":"STUDENT","Council":"COUNCIL","Teacher":"TEACHER","Admin":"SYS_ADMIN"}
+    legacy = {"Student":"STUDENT","Admin":"SYS_ADMIN"}
     if user.get("role") in legacy:
         roles.add((legacy[user["role"]], None))
     return roles
@@ -166,10 +166,10 @@ def audit(conn, problem_id, action, comments, solution_id=None, from_state=None,
 
 
 def problem_visible(conn, p):
-    if p["visibility"] == "PUBLIC" or p["submitter_id"] == actor_id():
-        return True
-    # OD-01 is unresolved. Default-deny identity access; privileged unmasking is not implemented.
-    return False
+    # Visibility of the case is controlled by role/scope in list_problems. PRIVATE
+    # means reporter identity is redacted, not that the case disappears from its
+    # authorized department workflow. OD-01 break-glass unmasking remains disabled.
+    return True
 
 
 def serialize_problem(conn, p):
