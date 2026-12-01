@@ -32,6 +32,7 @@ init_ripple_db()
 # Development-only demo fixtures. They are never created on hosted deployments
 # unless ALLOW_DEMO_AUTH=true is explicitly set in the Render environment.
 DEMO_ROLE_BY_EMAIL = {
+    "demo.student@ripple.test": "STUDENT",
     "demo.council@ripple.test": "COUNCIL",
     "demo.teacher@ripple.test": "TEACHER",
     "demo.hod@ripple.test": "HOD",
@@ -43,6 +44,7 @@ DEMO_ROLE_BY_EMAIL = {
     "demo.admin@ripple.test": "SYS_ADMIN",
 }
 DEMO_ROLE_NAMES = {
+    "STUDENT": "Demo Student",
     "COUNCIL": "Demo Student Council",
     "TEACHER": "Demo Faculty Member",
     "HOD": "Demo Head of Department",
@@ -124,14 +126,11 @@ def trigger_deadline_check():
 
 @app.route('/login')
 def login_page():
+    # RIPPLE is now the primary workflow for every authenticated role.
+    # Keep legacy portal URLs available explicitly, but never send users there
+    # as the default post-login destination.
     if 'user' in session:
-        role = session['user']['role']
-        if role == 'Teacher':
-            return redirect(url_for('teacher_portal'))
-        elif role == 'Council':
-            return redirect(url_for('council_portal'))
-        else:
-            return redirect(url_for('student_portal'))
+        return redirect('/ripple')
     return render_template('login.html', google_client_id=GOOGLE_CLIENT_ID)
 
 @app.route('/api/auth/login', methods=['POST'])
@@ -260,7 +259,7 @@ def api_login():
         'Teacher': '/teacher',
         'Admin': '/'
     }
-    redirect_url = '/ripple' if demo_role else redirect_map.get(user['role'], '/')
+    redirect_url = '/ripple'
     
     return jsonify({
         'success': True,
@@ -375,7 +374,7 @@ def api_google_login():
         'Teacher': '/teacher',
         'Admin': '/'
     }
-    redirect_url = redirect_map.get(user['role'], '/')
+    redirect_url = '/ripple'
     
     return jsonify({
         'success': True,
