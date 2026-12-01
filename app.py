@@ -157,11 +157,13 @@ def api_login():
     if not user:
         return jsonify({'error': 'Invalid email address or password.'}), 401
         
-    # Demo credentials are development-only. Production must use provisioned credentials.
-    if os.environ.get('PORT') and password == 'csacademy':
+    # Shared demo credentials are disabled by default on hosted deployments.
+    # Enable explicitly for temporary development/demo environments only.
+    demo_auth_enabled = os.environ.get('ALLOW_DEMO_AUTH', 'false').strip().lower() == 'true'
+    if password == 'csacademy' and os.environ.get('PORT') and not demo_auth_enabled:
         is_valid_pw = False
     else:
-        is_valid_pw = (not os.environ.get('PORT') and password == 'csacademy') or check_password_hash(user['password_hash'], password)
+        is_valid_pw = (password == 'csacademy' and (not os.environ.get('PORT') or demo_auth_enabled)) or check_password_hash(user['password_hash'], password)
     if not is_valid_pw:
         return jsonify({'error': 'Invalid email address or password.'}), 401
         
