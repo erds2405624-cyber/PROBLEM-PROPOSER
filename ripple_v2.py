@@ -140,6 +140,70 @@ def init_ripple_db():
     conn.close()
 
 
+
+def seed_demo_cases(department_id):
+    """Idempotently create realistic, clearly-labelled demo cases for hosted demos."""
+    now = utcnow()
+    cases = [
+      ("RPL-DEMO-001", "Water refill points frequently run empty",
+       "Students report that drinking-water refill points are sometimes unavailable during breaks. The demo case explores a refill rota, visible outage reporting and maintenance ownership. This is a sample scenario, not a report from this institution.",
+       120, ["Students", "Teaching staff"], "HIGH", "PROPOSAL_WINDOW_OPEN", 7),
+      ("RPL-DEMO-002", "Restroom cleanliness and maintenance reporting",
+       "A sample concern about restroom cleaning schedules, broken fixtures, privacy and a clear way to report maintenance needs without exposing student identities.",
+       85, ["Students"], "HIGH", "PROPOSAL_WINDOW_OPEN", 7),
+      ("RPL-DEMO-003", "Limited access to reliable digital learning resources",
+       "A sample case about students who cannot consistently access devices, electricity or internet for digital learning. Explore shared access, offline materials and equitable scheduling.",
+       60, ["Students"], "MEDIUM", "HOD_SHORTLISTING", -1),
+      ("RPL-DEMO-004", "Safer, more trusted bullying-reporting process",
+       "A sample safeguarding concern: students need a confidential, accessible way to report bullying and receive timely support, with clear escalation and anti-retaliation safeguards.",
+       30, ["Students"], "CRITICAL", "HIGHER_AUTHORITY_REVIEW", -1),
+      ("RPL-DEMO-005", "Improve access for students with disabilities",
+       "A sample accessibility case covering step-free routes, accessible toilets, classroom access and a structured way to request reasonable adjustments.",
+       18, ["Students", "Visitors"], "HIGH", "IMPLEMENTATION_ASSIGNED", -1)
+    ]
+    solution_sets = {
+      "RPL-DEMO-001": [
+       ("DEMO-SOL-001A","Scheduled refill and daily water-point checks","Assign a rotating facilities check before each break, record outages on a simple log and display the responsible maintenance contact.","Low-cost pilot","7","Facilities staff; checklist; refill log","SUBMITTED",0,None),
+       ("DEMO-SOL-001B","Water-point issue reporting and maintenance SLA","Add a QR and paper reporting option, route faults to facilities and publish a target response window.","Low-cost pilot","14","QR form; printed form; facilities owner","SUBMITTED",0,None)],
+      "RPL-DEMO-002": [
+       ("DEMO-SOL-002A","Daily inspection checklist and repair register","Use a signed cleaning checklist and a separate maintenance register for broken locks, taps and fixtures.","Low-cost pilot","10","Cleaning team; maintenance register","SUBMITTED",0,None)],
+      "RPL-DEMO-003": [
+       ("DEMO-SOL-003A","Shared device and offline resource library","Create supervised device slots and downloadable lesson packs for use when connectivity is unavailable.","Moderate; assess locally","21","Existing devices; teacher-curated offline materials","SUBMITTED",1,"Balances access and low-connectivity needs"),
+       ("DEMO-SOL-003B","Scheduled digital access sessions","Offer timetable-based access to a computer room with a staff coordinator and equitable booking rules.","Low-cost if lab exists","14","Computer room; timetable; coordinator","SUBMITTED",1,"Can be piloted with existing infrastructure"),
+       ("DEMO-SOL-003C","Connectivity and power audit","Map dead zones and power gaps before proposing any new equipment purchase.","Low-cost audit","7","Facilities team; simple survey","SUBMITTED",0,None)],
+      "RPL-DEMO-004": [
+       ("DEMO-SOL-004A","Confidential reporting and safeguarding response pathway","Provide private reporting routes, named safeguarding contacts, documented response times and age-appropriate support. Do not use public student-facing case details.","Requires safeguarding review","30","Designated safeguarding lead; counsellor; approved reporting channel","SUBMITTED",1,"Prioritises confidentiality and a documented support pathway"),
+       ("DEMO-SOL-004B","Staff training and student awareness programme","Train relevant staff on receiving disclosures and explain trusted support routes to students.","Training and materials","21","Qualified safeguarding trainer; approved materials","SUBMITTED",1,"Builds staff readiness alongside reporting access")],
+      "RPL-DEMO-005": [
+       ("DEMO-SOL-005A","Accessibility walk-through and priority fixes","Conduct an accessibility audit with affected students and facilities staff, then prioritise feasible route, signage and access improvements.","Audit first; costs to be scoped","28","Accessibility advisor; facilities team; student consultation","APPROVED",1,"Start with an evidence-based audit and prioritised action plan")]
+    }
+    conn = connect()
+    for code,title,description,count,groups,priority,status,days in cases:
+        submitted = now - timedelta(days=2 if status != "PROPOSAL_WINDOW_OPEN" else 0)
+        deadline = now + timedelta(days=days) if days > 0 else now - timedelta(days=1)
+        conn.execute("""INSERT OR IGNORE INTO problems
+          (problem_code,submitter_id,department_id,title,description,affected_count,affected_groups,priority,visibility,location,attachments_json,submitted_at,proposal_deadline,status,requires_council,requires_teacher)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,1)""",
+          (code,"DEMO_STUDENT",department_id,"[DEMO] "+title,description,count,json.dumps(groups),priority,"PUBLIC","Demo campus", "[]",iso(submitted),iso(deadline),status))
+        problem = conn.execute("SELECT id FROM problems WHERE problem_code=?",(code,)).fetchone()
+        if not problem:
+            continue
+        for sid,stitle,approach,cost,days_est,resources,sol_status,shortlisted,reason in solution_sets.get(code,[]):
+            conn.execute("""INSERT OR IGNORE INTO solutions
+              (id,problem_id,author_id,author_role,title,approach,estimated_cost,estimated_days,resources,is_shortlisted,shortlist_rank,shortlist_reason,status,submitted_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (sid,problem["id"],"DEMO_"+("COUNCIL" if sid.endswith("A") else "TEACHER"),"COUNCIL" if sid.endswith("A") else "TEACHER",
+               stitle,approach,cost,int(days_est),resources,shortlisted,1 if shortlisted else None,reason,sol_status,iso(submitted)))
+            conn.execute("""INSERT OR IGNORE INTO solution_versions(solution_id,version,payload_json,created_by,created_at)
+              VALUES(?,1,?,?,?)""",(sid,json.dumps({"title":stitle,"approach":approach,"estimated_cost":cost,"estimated_days":int(days_est),"resources":resources}),"DEMO_FIXTURE",iso(submitted)))
+        if code == "RPL-DEMO-005":
+            conn.execute("""INSERT OR IGNORE INTO implementation_tasks
+              (id,problem_id,solution_id,team_name,status,target_date,milestones_json)
+              VALUES(?,?,?,?,?,?,?)""",("DEMO-TASK-005",problem["id"],"DEMO-SOL-005A","Demo Facilities Team","IN_PROGRESS",iso(now+timedelta(days=27)),json.dumps(["Accessibility walk-through","Prioritise improvements","Report progress"])))
+    conn.commit()
+    conn.close()
+
+
 def actor():
     return session.get("user") or {}
 
