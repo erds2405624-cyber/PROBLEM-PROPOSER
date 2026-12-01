@@ -15,10 +15,36 @@ from database import (
 )
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'institutional-council-secret-key-2026'
+# Production sessions must use a deployment secret, never a committed fallback.
+_secret = os.environ.get('SECRET_KEY')
+if os.environ.get('PORT') and not _secret:
+    raise RuntimeError('SECRET_KEY must be configured in the deployment environment')
+app.config.update(SECRET_KEY=_secret or os.urandom(32), SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=bool(os.environ.get('PORT')), PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '483274118325-5q5ar7erphdfs41hpmdhb511gmiedcet.apps.googleusercontent.com')
 
 init_db()
+
+# RIPPLE PRD v2 workflow is isolated from legacy Campus Voice data.
+from ripple_v2 import ripple as ripple_v2_blueprint, init_ripple_db
+init_ripple_db()
+app.register_blueprint(ripple_v2_blueprint)
+
+# The deadline closer also runs independently of user traffic. Its database writes
+# are idempotent, so multiple web workers cannot double-close a case or duplicate reminders.
+_ripple_scheduler = None
+_scheduler_enabled = os.environ.get(
+    'ENABLE_RIPPLE_SCHEDULER', 'true' if os.environ.get('PORT') else 'false'
+).lower() == 'true'
+if _scheduler_enabled:
+    from apscheduler.schedulers.background import BackgroundScheduler
+    from ripple_v2 import close_expired_windows
+    _ripple_scheduler = BackgroundScheduler(timezone='UTC')
+    _ripple_scheduler.add_job(
+        close_expired_windows, 'interval', minutes=1,
+        id='ripple_deadline_closer', max_instances=1, coalesce=True,
+        replace_existing=True
+    )
+    _ripple_scheduler.start()
 
 def login_required(f):
     @wraps(f)
@@ -131,8 +157,11 @@ def api_login():
     if not user:
         return jsonify({'error': 'Invalid email address or password.'}), 401
         
-    # Check password: accept 'csacademy' OR stored hash
-    is_valid_pw = (password == 'csacademy') or check_password_hash(user['password_hash'], password)
+    # Demo credentials are development-only. Production must use provisioned credentials.
+    if os.environ.get('PORT') and password == 'csacademy':
+        is_valid_pw = False
+    else:
+        is_valid_pw = (not os.environ.get('PORT') and password == 'csacademy') or check_password_hash(user['password_hash'], password)
     if not is_valid_pw:
         return jsonify({'error': 'Invalid email address or password.'}), 401
         
@@ -159,32 +188,10 @@ def api_login():
     })
 
 def verify_google_token(token):
+    """Verify Google's signature and audience; never trust an unverified JWT."""
     from google.oauth2 import id_token
     from google.auth.transport import requests as google_requests
-    import requests
-    
-    # 1. Standard Google ID token verification
-    try:
-        return id_token.verify_oauth2_token(token, google_requests.Request(), GOOGLE_CLIENT_ID)
-    except Exception as err_sdk:
-        # 2. Tokeninfo endpoint fallback
-        try:
-            resp = requests.get(f'https://oauth2.googleapis.com/tokeninfo?id_token={token}', timeout=5)
-            if resp.status_code == 200:
-                data = resp.json()
-                if data.get('aud') == GOOGLE_CLIENT_ID or 'email' in data:
-                    return data
-        except Exception:
-            pass
-        # 3. Development / unverified JWT fallback
-        try:
-            import jwt
-            decoded = jwt.decode(token, options={"verify_signature": False})
-            if decoded.get('aud') == GOOGLE_CLIENT_ID or 'email' in decoded:
-                return decoded
-        except Exception:
-            pass
-        raise err_sdk
+    return id_token.verify_oauth2_token(token, google_requests.Request(), GOOGLE_CLIENT_ID)
 
 @app.route('/api/auth/google', methods=['POST'])
 def api_google_login():
@@ -205,6 +212,19 @@ def api_google_login():
     
     if not google_email:
         return jsonify({'error': 'Google account did not return an email address.'}), 400
+
+    # Production Google sign-in is limited to institution-approved domains.
+    if os.environ.get('PORT'):
+        allowed_domains = {
+            item.strip().lower()
+            for item in os.environ.get('ALLOWED_EMAIL_DOMAINS', '').split(',')
+            if item.strip()
+        }
+        if not allowed_domains:
+            return jsonify({'error': 'Institutional email domains must be configured before production Google sign-in is enabled.'}), 503
+        email_domain = google_email.rsplit('@', 1)[-1]
+        if email_domain not in allowed_domains:
+            return jsonify({'error': 'This Google account is not in an approved institutional domain.'}), 403
         
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -920,6 +940,10 @@ def simulate_webhook():
         'ticket_id': ticket_id,
         'message': f'Simulated Google Form submission received! Ticket ID: {ticket_id}'
     })
+
+@app.get('/health')
+def health_check():
+    return jsonify({'status': 'ok', 'service': 'ripple-campus-portal'}), 200
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))

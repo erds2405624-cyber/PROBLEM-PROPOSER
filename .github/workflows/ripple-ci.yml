@@ -1,0 +1,40 @@
+name: RIPPLE CI
+
+on:
+  push:
+    branches: [main, feat/ripple-prd-v2]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Compile Python modules
+        run: python -m compileall -q .
+      - name: Check embedded workspace JavaScript
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("templates/ripple_v2.html").read_text(encoding="utf-8")
+          match = re.search(r"<script>(.*?)</script>", html, re.S)
+          if not match:
+              raise SystemExit("Workspace script was not found")
+          Path("/tmp/ripple-workspace.js").write_text(match.group(1), encoding="utf-8")
+          PY
+          node --check /tmp/ripple-workspace.js
+      - name: Run automated tests
+        run: python -m pytest -q
