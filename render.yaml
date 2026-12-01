@@ -2,26 +2,22 @@ services:
   - type: web
     name: ripple-problem-proposer
     runtime: python
-    plan: starter
+    plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
     autoDeploy: true
     healthCheckPath: /health
-    disk:
-      name: ripple-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: SECRET_KEY
         generateValue: true
       - key: RIPPLE_DB_PATH
-        value: /var/data/ripple_v2.db
+        value: /tmp/ripple_v2.db
       - key: LEGACY_DB_PATH
-        value: /var/data/council_system.db
+        value: /tmp/council_system.db
       - key: CAMPUS_VOICE_DB_PATH
-        value: /var/data/campus_voice.db
+        value: /tmp/campus_voice.db
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: ALLOWED_EMAIL_DOMAINS
