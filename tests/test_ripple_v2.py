@@ -211,3 +211,72 @@ def test_full_governance_to_verified_resolution(client):
     })
     assert verified.status_code == 200
     assert verified.get_json()["problem_status"] == "RESOLVED"
+
+
+def test_council_and_teachers_can_view_and_propose_across_departments_without_fulfilling_required_group(client):
+    # Department 2 is the fixture department; create a separate destination department.
+    conn = sqlite3.connect(ripple_v2.DB_PATH)
+    conn.execute("INSERT INTO departments(name,division) VALUES('Arts','Academics')")
+    destination_id = conn.execute("SELECT id FROM departments WHERE name='Arts'").fetchone()[0]
+    conn.execute(
+        "INSERT INTO role_assignments(user_id,role,department_id,assigned_by,valid_from) VALUES(?,?,?,?,?)",
+        ("cross-council", "COUNCIL", 2, "admin-test", datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
+    )
+    conn.commit()
+    conn.close()
+
+    with client.session_transaction() as sess:
+        sess["user"] = {"id": "student-arts", "email": "student@school.test", "name": "Student", "role": "Student"}
+    created = client.post("/api/ripple/problems", json={
+        "title": "Arts studio equipment",
+        "description": "Shared equipment needs maintenance.",
+        "department_id": destination_id,
+        "affected_count": 12,
+        "affected_groups": ["Arts students"],
+        "priority": "MEDIUM",
+        "visibility": "PRIVATE"
+    })
+    assert created.status_code == 201
+    code = created.get_json()["problem"]["problem_code"]
+
+    with client.session_transaction() as sess:
+        sess["user"] = {"id": "cross-council", "email": "council@school.test", "name": "Council", "role": "Council"}
+    visible = client.get("/api/ripple/problems")
+    assert any(p["problem_code"] == code for p in visible.get_json())
+
+    proposal = client.post(f"/api/ripple/problems/{code}/solutions", json={
+        "title": "Shared equipment maintenance",
+        "approach": "Schedule inspection and repair.",
+        "estimated_cost": "INR 5000",
+        "estimated_days": 7,
+        "resources": "Maintenance team"
+    })
+    assert proposal.status_code == 201
+
+    conn = sqlite3.connect(ripple_v2.DB_PATH)
+    flags = conn.execute(
+        "SELECT council_req_met,teacher_req_met FROM problems WHERE problem_code=?", (code,)
+    ).fetchone()
+    conn.close()
+    assert flags == (0, 0)
+
+
+def test_student_can_see_approved_solution_after_final_decision_before_resolution(client):
+    created = submit_private_problem(client, "student-publication")
+    assert created.status_code == 201
+    code = created.get_json()["problem"]["problem_code"]
+    conn = sqlite3.connect(ripple_v2.DB_PATH)
+    conn.execute(
+        "INSERT INTO solutions(id,problem_id,author_id,author_role,title,approach,estimated_cost,estimated_days,resources,submitted_at,status) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        ("SOL-PUBLISHED", conn.execute("SELECT id FROM problems WHERE problem_code=?", (code,)).fetchone()[0],
+         "council-1", "COUNCIL", "Approved lighting plan", "Replace the lights.", "INR 10000", 5,
+         "Facilities", datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "APPROVED")
+    )
+    conn.execute("UPDATE problems SET status='IMPLEMENTATION_IN_PROGRESS' WHERE problem_code=?", (code,))
+    conn.commit()
+    conn.close()
+    with client.session_transaction() as sess:
+        sess["user"] = {"id": "student-publication", "email": "student@school.test", "name": "Student", "role": "Student"}
+    dossier = client.get(f"/api/ripple/problems/{code}/dossier").get_json()
+    assert [s["id"] for s in dossier["solutions"]] == ["SOL-PUBLISHED"]
