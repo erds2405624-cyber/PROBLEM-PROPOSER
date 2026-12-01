@@ -260,7 +260,7 @@ def api_login():
         'Teacher': '/teacher',
         'Admin': '/'
     }
-    redirect_url = '/ripple' if workflow_role else redirect_map.get(user['role'], '/')
+    redirect_url = '/ripple' if demo_role else redirect_map.get(user['role'], '/')
     
     return jsonify({
         'success': True,
