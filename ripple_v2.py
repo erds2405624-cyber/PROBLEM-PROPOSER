@@ -465,7 +465,10 @@ def list_problems():
         elif is_student and not is_governance:
             if not own and p["visibility"]!="PUBLIC": continue
         elif is_governance:
-            if p["department_id"] not in dept_ids: continue
+            # Council members and teachers can see the institution-wide proposal
+            # board; department jurisdiction controls required contribution flags,
+            # not permission to contribute or review other departments' problems.
+            pass
         elif not own:
             continue
         result.append(serialize_problem(conn,p))
@@ -478,8 +481,9 @@ def propose_solution(pid):
     conn=connect(); p=problem_row(conn,pid)
     if not p: conn.close(); return error("Problem not found",404)
     uroles=get_roles(conn,actor())
-    role=next((r for r in ("COUNCIL","TEACHER") if any(x==r and (d is None or d==p["department_id"]) for x,d in uroles)),None)
-    if not role: conn.close(); return error("Only an authorized Council Member or Teacher in this problem's jurisdiction may propose",403)
+    role=next((r for r in ("COUNCIL","TEACHER") if any(x==r for x,d in uroles)),None)
+    if not role: conn.close(); return error("Only authenticated Council Members or Teachers may propose solutions",403)
+    is_responsible_group=any(x==role and (d is None or d==p["department_id"]) for x,d in uroles)
     if utcnow()>=datetime.fromisoformat(p["proposal_deadline"].replace("Z","+00:00")):
         conn.close(); return error("Proposal deadline has passed; submissions at or after the deadline are rejected",422)
     if p["status"]!="PROPOSAL_WINDOW_OPEN": conn.close(); return error("Proposal window is not open",409)
@@ -494,9 +498,11 @@ def propose_solution(pid):
       VALUES(?,?,?,?,?,?,?,?,?,?)""",(sid,p["id"],actor_id(),role,str(data["title"]).strip(),str(data["approach"]).strip(),str(data["estimated_cost"]).strip(),days,str(data["resources"]).strip(),now))
     payload={k:data[k] for k in fields}
     conn.execute("INSERT INTO solution_versions(solution_id,version,payload_json,created_by,created_at) VALUES(?,?,?,?,?)",(sid,1,json.dumps(payload),actor_id(),now))
-    if role=="COUNCIL" and p["requires_council"]:
+    # A cross-jurisdiction proposal is valid, but it satisfies the required
+    # contribution indicator only when authored by the department's assigned group.
+    if is_responsible_group and role=="COUNCIL" and p["requires_council"]:
         conn.execute("UPDATE problems SET council_req_met=1 WHERE id=?",(p["id"],))
-    if role=="TEACHER" and p["requires_teacher"]:
+    if is_responsible_group and role=="TEACHER" and p["requires_teacher"]:
         conn.execute("UPDATE problems SET teacher_req_met=1 WHERE id=?",(p["id"],))
     audit(conn,p["id"],"SOLUTION_SUBMITTED","Structured proposal submitted",sid,p["status"],p["status"])
     recipients=conn.execute("SELECT user_id FROM role_assignments WHERE role='HOD' AND department_id=?",(p["department_id"],)).fetchall()
@@ -733,17 +739,21 @@ def problem_dossier(pid):
         conn.close(); return error("System Administrators cannot access institutional case dossiers",403)
     dept_ids={d for _,d in roles if d is not None}
     global_access=any(r in {"PRINCIPAL","ED"} and d is None for r,d in roles)
+    governance_access=any(r in {"COUNCIL","TEACHER","HOD","HIGHER_AUTH","IMPL_TEAM","VERIFIER"} for r,d in roles)
     own=p["submitter_id"]==actor_id()
     student=any(r=="STUDENT" for r,d in roles)
     if any(r=="ED" and d is None for r,d in roles) and p["status"]!="ED_ESCALATED_REVIEW":
         conn.close(); return error("Executive Director access is limited to Principal-escalated cases",403)
-    if not (global_access or own or p["department_id"] in dept_ids or (student and p["visibility"]=="PUBLIC")):
+    if not (global_access or governance_access or own or p["department_id"] in dept_ids or (student and p["visibility"]=="PUBLIC")):
         conn.close(); return error("This case is outside your authorized scope",403)
     problem=serialize_problem(conn,p)
     student_only=student and not any(r in {"COUNCIL","TEACHER","HOD","HIGHER_AUTH","PRINCIPAL","ED","IMPL_TEAM","VERIFIER"} for r,d in roles)
     solution_query="SELECT * FROM solutions WHERE problem_id=? ORDER BY submitted_at"
     if student_only:
-        if p["status"]=="RESOLVED":
+        # Publish the selected solution once a final authority decision exists;
+        # implementation status remains visible and is not confused with resolution.
+        publishable={"APPROVED_PENDING_ASSIGNMENT","IMPLEMENTATION_ASSIGNED","IMPLEMENTATION_IN_PROGRESS","RESOLVED"}
+        if p["status"] in publishable:
             solutions=conn.execute("SELECT * FROM solutions WHERE problem_id=? AND status='APPROVED' ORDER BY submitted_at",(p["id"],)).fetchall()
         else:
             solutions=[]
