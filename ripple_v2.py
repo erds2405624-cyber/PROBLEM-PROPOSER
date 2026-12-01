@@ -579,7 +579,7 @@ def propose_solution(pid):
 @ripple.post("/api/ripple/problems/<pid>/simulate-seven-day-skip")
 @require_login
 def simulate_seven_day_skip(pid):
-    # Clock manipulation is strictly limited to local/demo environments.
+    """Demo-only atomic simulation: expire and close a proposal window in one transaction."""
     demo_mode = os.environ.get("ALLOW_DEMO_AUTH", "false").strip().lower() == "true" or not os.environ.get("PORT")
     if not demo_mode:
         return error("Time simulation is disabled outside development/demo mode",403)
@@ -592,10 +592,15 @@ def simulate_seven_day_skip(pid):
         conn.close(); return error("Only an open proposal window can be time-skipped",409)
     now=utcnow()
     simulated_deadline=iso(now-timedelta(seconds=1))
-    conn.execute("UPDATE problems SET proposal_deadline=? WHERE id=?",(simulated_deadline,p["id"]))
-    audit(conn,p["id"],"DEMO_TIME_SKIP","Development simulation: advanced the 168-hour proposal deadline by seven days",from_state=p["status"],to_state=p["status"])
+    count=conn.execute("SELECT COUNT(*) n FROM solutions WHERE problem_id=?",(p["id"],)).fetchone()["n"]
+    target="HOD_SHORTLISTING" if count else "HOD_NO_PROPOSAL_REVIEW"
+    conn.execute("UPDATE problems SET proposal_deadline=?,status=? WHERE id=? AND status='PROPOSAL_WINDOW_OPEN'",
+                 (simulated_deadline,target,p["id"]))
+    audit(conn,p["id"],"DEMO_TIME_SKIP",f"Development simulation: advanced the 168-hour proposal deadline by seven days; {count} proposals found; case moved to {target}",from_state="PROPOSAL_WINDOW_OPEN",to_state=target)
     conn.commit(); conn.close()
-    return jsonify(success=True,simulated_days=7,proposal_deadline=simulated_deadline,message="Seven-day demo time skip applied. HOD window can now be closed.")
+    return jsonify(success=True,simulated_days=7,proposal_deadline=simulated_deadline,
+                   valid_proposals=count,status=target,
+                   message="Seven-day demo simulation complete. HOD review is now open.")
 
 
 @ripple.post("/api/ripple/problems/<pid>/close-window")
