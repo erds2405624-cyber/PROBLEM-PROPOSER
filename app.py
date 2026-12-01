@@ -69,7 +69,8 @@ def ensure_demo_department():
     return dept["id"]
 
 if demo_auth_allowed():
-    ensure_demo_department()
+    demo_department_id = ensure_demo_department()
+    ripple_core.seed_demo_cases(demo_department_id)
 app.register_blueprint(ripple_v2_blueprint)
 
 # The deadline closer also runs independently of user traffic. Its database writes
