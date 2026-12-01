@@ -40,6 +40,7 @@ DEMO_ROLE_BY_EMAIL = {
     "demo.executivedirector@ripple.test": "ED",
     "demo.implementation@ripple.test": "IMPL_TEAM",
     "demo.verifier@ripple.test": "VERIFIER",
+    "demo.admin@ripple.test": "SYS_ADMIN",
     "erd_s1803155@csacademy.in": "COUNCIL",
     "council@gmail.com": "COUNCIL",
     "erd_s1401728@csacademy.in": "TEACHER",
