@@ -384,8 +384,20 @@ def api_google_login():
 
 @app.route('/api/auth/logout', methods=['POST'])
 def api_logout():
-    session.pop('user', None)
-    return jsonify({'success': True, 'message': 'Signed out successfully.'})
+    # Clear the entire session, not just the user field, so role/profile state
+    # cannot leak into the next demo account.
+    session.clear()
+    response = jsonify({'success': True, 'message': 'Signed out successfully.'})
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+@app.route('/logout', methods=['GET', 'POST'])
+def logout():
+    # Also support a direct sign-out URL if a page's JavaScript is unavailable.
+    session.clear()
+    response = redirect(url_for('login_page'))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 @app.route('/api/auth/me', methods=['GET'])
 def api_me():
