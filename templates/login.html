@@ -21,6 +21,11 @@
     #google-signin-btn-container iframe {
       margin: 0 auto !important;
     }
+    .demo-role{display:flex;align-items:center;justify-content:center;gap:7px;padding:9px 6px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;color:#334155;font-size:11px;font-weight:600;transition:.15s}
+    .demo-role:hover{background:#eaf2ff;border-color:#94a3b8;color:#0f172a}
+    .demo-role i{font-size:11px;color:#4f6b91}
+    .demo-admin{grid-column:1/-1;background:#fff7ed;border-color:#fed7aa;color:#9a3412}
+    .demo-admin i{color:#c2410c}
   </style>
 </head>
 <body class="min-h-screen flex flex-col justify-between p-4 sm:p-6 bg-slate-50">
@@ -110,23 +115,25 @@
         </button>
       </form>
 
-      <!-- Minimal Demo Accounts Strip -->
-      <div class="mt-6 pt-5 border-t border-slate-100 text-center">
-        <p class="text-[11px] text-slate-400 font-medium mb-2.5">Demo Presets (1-Click Fill):</p>
-        <div class="flex flex-wrap justify-center gap-1.5">
-          <button type="button" onclick="quickAuth('erd_s1401728@csacademy.in', 'csacademy')" class="px-2.5 py-1 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200/70 rounded-lg text-[11px] font-medium transition flex items-center gap-1">
-            <i class="fa-solid fa-graduation-cap text-[10px] text-rose-500"></i>
-            <span>Faculty</span>
-          </button>
-          <button type="button" onclick="quickAuth('erd_s1803155@csacademy.in', 'csacademy')" class="px-2.5 py-1 bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-slate-200/70 rounded-lg text-[11px] font-medium transition flex items-center gap-1">
-            <i class="fa-solid fa-lightbulb text-[10px] text-emerald-500"></i>
-            <span>Council</span>
-          </button>
-          <button type="button" onclick="quickAuth('11101@csacademy.in', 'csacademy')" class="px-2.5 py-1 bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 border border-slate-200/70 rounded-lg text-[11px] font-medium transition flex items-center gap-1">
-            <i class="fa-solid fa-user-graduate text-[10px] text-indigo-500"></i>
-            <span>Student</span>
-          </button>
+      <!-- Development-only one-click role presets -->
+      <div class="mt-6 pt-5 border-t border-slate-100">
+        <div class="text-center mb-3">
+          <p class="text-[11px] text-slate-700 font-semibold">RIPPLE Development Presets</p>
+          <p class="text-[10px] text-slate-400 mt-1">One-click access to each workflow position · password prefilled</p>
         </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <button type="button" onclick="quickAuth('11101@csacademy.in','csacademy')" class="demo-role"><i class="fa-solid fa-user-graduate"></i> Student</button>
+          <button type="button" onclick="quickAuth('demo.council@ripple.test','csacademy')" class="demo-role"><i class="fa-solid fa-people-group"></i> Council</button>
+          <button type="button" onclick="quickAuth('demo.teacher@ripple.test','csacademy')" class="demo-role"><i class="fa-solid fa-chalkboard-user"></i> Teacher</button>
+          <button type="button" onclick="quickAuth('demo.hod@ripple.test','csacademy')" class="demo-role"><i class="fa-solid fa-user-tie"></i> HOD</button>
+          <button type="button" onclick="quickAuth('demo.higherauthority@ripple.test','csacademy')" class="demo-role"><i class="fa-solid fa-building-columns"></i> Higher Authority</button>
+          <button type="button" onclick="quickAuth('demo.principal@ripple.test','csacademy')" class="demo-role"><i class="fa-solid fa-landmark"></i> Principal</button>
+          <button type="button" onclick="quickAuth('demo.executivedirector@ripple.test','csacademy')" class="demo-role"><i class="fa-solid fa-scale-balanced"></i> Executive Director</button>
+          <button type="button" onclick="quickAuth('demo.implementation@ripple.test','csacademy')" class="demo-role"><i class="fa-solid fa-screwdriver-wrench"></i> Implementation Team</button>
+          <button type="button" onclick="quickAuth('demo.verifier@ripple.test','csacademy')" class="demo-role"><i class="fa-solid fa-clipboard-check"></i> Verifier</button>
+          <button type="button" onclick="quickAuth('demo.admin@ripple.test','csacademy')" class="demo-role demo-admin"><i class="fa-solid fa-shield-halved"></i> System Admin</button>
+        </div>
+        <p class="text-[10px] text-slate-400 text-center mt-2">Test accounts only. Use fictional data while developing.</p>
       </div>
 
     </div>
