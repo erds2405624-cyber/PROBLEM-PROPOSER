@@ -25,8 +25,49 @@ GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '483274118325-5q5ar7erphdf
 init_db()
 
 # RIPPLE PRD v2 workflow is isolated from legacy Campus Voice data.
+import ripple_v2 as ripple_core
 from ripple_v2 import ripple as ripple_v2_blueprint, init_ripple_db
 init_ripple_db()
+
+# Development-only demo fixtures. They are never created on hosted deployments
+# unless ALLOW_DEMO_AUTH=true is explicitly set in the Render environment.
+DEMO_ROLE_BY_EMAIL = {
+    "demo.council@ripple.test": "COUNCIL",
+    "demo.teacher@ripple.test": "TEACHER",
+    "demo.hod@ripple.test": "HOD",
+    "demo.higherauthority@ripple.test": "HIGHER_AUTH",
+    "demo.principal@ripple.test": "PRINCIPAL",
+    "demo.executivedirector@ripple.test": "ED",
+    "demo.implementation@ripple.test": "IMPL_TEAM",
+    "demo.verifier@ripple.test": "VERIFIER",
+    "demo.admin@ripple.test": "SYS_ADMIN",
+}
+DEMO_ROLE_NAMES = {
+    "COUNCIL": "Demo Student Council",
+    "TEACHER": "Demo Faculty Member",
+    "HOD": "Demo Head of Department",
+    "HIGHER_AUTH": "Demo Higher Authority",
+    "PRINCIPAL": "Demo Principal",
+    "ED": "Demo Executive Director",
+    "IMPL_TEAM": "Demo Implementation Team",
+    "VERIFIER": "Demo Independent Verifier",
+}
+
+def demo_auth_allowed():
+    return os.environ.get("ALLOW_DEMO_AUTH", "false").strip().lower() == "true" or not os.environ.get("PORT")
+
+def ensure_demo_department():
+    conn = ripple_core.connect()
+    conn.execute("INSERT OR IGNORE INTO departments(name,division) VALUES('RIPPLE Demo Department','Development')")
+    dept = conn.execute("SELECT id FROM departments WHERE name='RIPPLE Demo Department'").fetchone()
+    conn.execute("INSERT OR IGNORE INTO jurisdictions(department_id,requires_council,requires_teacher,updated_at,updated_by) VALUES(?,1,1,?,?)",
+                 (dept["id"], ripple_core.iso(ripple_core.utcnow()), "DEMO_FIXTURE"))
+    conn.commit()
+    conn.close()
+    return dept["id"]
+
+if demo_auth_allowed():
+    ensure_demo_department()
 app.register_blueprint(ripple_v2_blueprint)
 
 # The deadline closer also runs independently of user traffic. Its database writes
@@ -107,7 +148,12 @@ def api_login():
     cursor.execute('SELECT * FROM users WHERE LOWER(email) = ?', (raw_login.lower(),))
     user = cursor.fetchone()
     
-    # Specific recognized accounts
+    # Development-only instant-login presets for every RIPPLE workflow position.
+    demo_role = DEMO_ROLE_BY_EMAIL.get(raw_login.lower())
+    if demo_role and not demo_auth_allowed():
+        return jsonify({"error": "Demo presets are disabled on this deployment."}), 403
+
+    # Specific recognized legacy accounts
     target_role = None
     target_name = None
     if raw_login.lower() in ['erd_s1803155@csacademy.in', 'council@gmail.com']:
@@ -117,7 +163,11 @@ def api_login():
         target_role = 'Teacher'
         target_name = 'Faculty Reviewer & Teacher'
 
-    if not user and target_role:
+    if demo_role:
+        target_role = 'Admin' if demo_role == 'SYS_ADMIN' else 'Student'
+        target_name = DEMO_ROLE_NAMES.get(demo_role, 'Demo System Administrator')
+
+    if not user and (target_role or demo_role):
         from werkzeug.security import generate_password_hash
         default_pw = generate_password_hash('csacademy')
         avatar = f"https://ui-avatars.com/api/?name={target_name.replace(' ', '+')}&background=6366f1&color=fff"
@@ -153,17 +203,17 @@ def api_login():
                 cursor.execute('SELECT * FROM users WHERE LOWER(email) = ?', (student['email'].lower(),))
                 user = cursor.fetchone()
     conn.close()
-    
+
     if not user:
         return jsonify({'error': 'Invalid email address or password.'}), 401
         
-    # Shared demo credentials are disabled by default on hosted deployments.
-    # Enable explicitly for temporary development/demo environments only.
-    demo_auth_enabled = os.environ.get('ALLOW_DEMO_AUTH', 'false').strip().lower() == 'true'
-    if password == 'csacademy' and os.environ.get('PORT') and not demo_auth_enabled:
+    # Shared demo password is accepted only in local development or when the
+    # explicit hosted-development flag is enabled.
+    demo_auth_enabled = demo_auth_allowed()
+    if password == 'csacademy' and not demo_auth_enabled and os.environ.get('PORT'):
         is_valid_pw = False
     else:
-        is_valid_pw = (password == 'csacademy' and (not os.environ.get('PORT') or demo_auth_enabled)) or check_password_hash(user['password_hash'], password)
+        is_valid_pw = (password == 'csacademy' and demo_auth_enabled) or check_password_hash(user['password_hash'], password)
     if not is_valid_pw:
         return jsonify({'error': 'Invalid email address or password.'}), 401
         
@@ -174,14 +224,43 @@ def api_login():
         'role': user['role'],
         'avatar': user['avatar']
     }
-    
+
+    # Preserve the legacy portal role mapping while also giving the two
+    # existing Faculty/Council presets their corresponding RIPPLE v2 role.
+    workflow_role = demo_role or {
+        "erd_s1803155@csacademy.in": "COUNCIL",
+        "council@gmail.com": "COUNCIL",
+        "erd_s1401728@csacademy.in": "TEACHER",
+        "teach@gmail.com": "TEACHER",
+    }.get(raw_login.lower())
+
+    # Provision only fixed, named demo identities. Governance roles are scoped
+    # to the seeded demo department; Principal and ED are institution-wide.
+    if workflow_role and workflow_role != "SYS_ADMIN":
+        dept_id = ensure_demo_department()
+        scope_id = None if workflow_role in {"PRINCIPAL", "ED"} else dept_id
+        role_conn = ripple_core.connect()
+        role_conn.execute("""
+            INSERT INTO role_assignments(user_id,role,department_id,assigned_by,valid_from)
+            SELECT ?,?,?,?,?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM role_assignments
+                WHERE user_id=? AND role=? AND COALESCE(department_id,-1)=COALESCE(?,-1)
+                  AND (valid_to IS NULL OR valid_to>?)
+            )
+        """, (str(user['id']), workflow_role, scope_id, "DEMO_FIXTURE",
+              ripple_core.iso(ripple_core.utcnow()), str(user['id']), workflow_role,
+              scope_id, ripple_core.iso(ripple_core.utcnow())))
+        role_conn.commit()
+        role_conn.close()
+
     redirect_map = {
         'Student': '/student',
         'Council': '/council',
         'Teacher': '/teacher',
         'Admin': '/'
     }
-    redirect_url = redirect_map.get(user['role'], '/')
+    redirect_url = '/ripple' if demo_role else redirect_map.get(user['role'], '/')
     
     return jsonify({
         'success': True,
