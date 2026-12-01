@@ -842,13 +842,17 @@ def problem_dossier(pid):
     student_only=student and not any(r in {"COUNCIL","TEACHER","HOD","HIGHER_AUTH","PRINCIPAL","ED","IMPL_TEAM","VERIFIER"} for r,d in roles)
     solution_query="SELECT * FROM solutions WHERE problem_id=? ORDER BY submitted_at"
     if student_only:
-        # Publish the selected solution once a final authority decision exists;
-        # implementation status remains visible and is not confused with resolution.
-        publishable={"APPROVED_PENDING_ASSIGNMENT","IMPLEMENTATION_ASSIGNED","IMPLEMENTATION_IN_PROGRESS","RESOLVED"}
-        if p["status"] in publishable:
-            solutions=conn.execute("SELECT * FROM solutions WHERE problem_id=? AND status='APPROVED' ORDER BY submitted_at",(p["id"],)).fetchall()
+        # Demo fixtures are explicitly labelled training examples, so show their
+        # sample proposals in every demo profile. Real student cases retain the
+        # publication gate and reveal only approved solutions after authority review.
+        if str(p["problem_code"]).startswith("RPL-DEMO-"):
+            solutions=conn.execute("SELECT * FROM solutions WHERE problem_id=? ORDER BY submitted_at",(p["id"],)).fetchall()
         else:
-            solutions=[]
+            publishable={"APPROVED_PENDING_ASSIGNMENT","IMPLEMENTATION_ASSIGNED","IMPLEMENTATION_IN_PROGRESS","RESOLVED"}
+            if p["status"] in publishable:
+                solutions=conn.execute("SELECT * FROM solutions WHERE problem_id=? AND status='APPROVED' ORDER BY submitted_at",(p["id"],)).fetchall()
+            else:
+                solutions=[]
     else:
         solutions=conn.execute(solution_query,(p["id"],)).fetchall()
     items=[]
