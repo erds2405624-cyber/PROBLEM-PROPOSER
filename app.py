@@ -41,10 +41,6 @@ DEMO_ROLE_BY_EMAIL = {
     "demo.implementation@ripple.test": "IMPL_TEAM",
     "demo.verifier@ripple.test": "VERIFIER",
     "demo.admin@ripple.test": "SYS_ADMIN",
-    "erd_s1803155@csacademy.in": "COUNCIL",
-    "council@gmail.com": "COUNCIL",
-    "erd_s1401728@csacademy.in": "TEACHER",
-    "teach@gmail.com": "TEACHER",
 }
 DEMO_ROLE_NAMES = {
     "COUNCIL": "Demo Student Council",
@@ -229,11 +225,20 @@ def api_login():
         'avatar': user['avatar']
     }
 
+    # Preserve the legacy portal role mapping while also giving the two
+    # existing Faculty/Council presets their corresponding RIPPLE v2 role.
+    workflow_role = demo_role or {
+        "erd_s1803155@csacademy.in": "COUNCIL",
+        "council@gmail.com": "COUNCIL",
+        "erd_s1401728@csacademy.in": "TEACHER",
+        "teach@gmail.com": "TEACHER",
+    }.get(raw_login.lower())
+
     # Provision only fixed, named demo identities. Governance roles are scoped
     # to the seeded demo department; Principal and ED are institution-wide.
-    if demo_role and demo_role != "SYS_ADMIN":
+    if workflow_role and workflow_role != "SYS_ADMIN":
         dept_id = ensure_demo_department()
-        scope_id = None if demo_role in {"PRINCIPAL", "ED"} else dept_id
+        scope_id = None if workflow_role in {"PRINCIPAL", "ED"} else dept_id
         role_conn = ripple_core.connect()
         role_conn.execute("""
             INSERT INTO role_assignments(user_id,role,department_id,assigned_by,valid_from)
@@ -243,8 +248,8 @@ def api_login():
                 WHERE user_id=? AND role=? AND COALESCE(department_id,-1)=COALESCE(?,-1)
                   AND (valid_to IS NULL OR valid_to>?)
             )
-        """, (str(user['id']), demo_role, scope_id, "DEMO_FIXTURE",
-              ripple_core.iso(ripple_core.utcnow()), str(user['id']), demo_role,
+        """, (str(user['id']), workflow_role, scope_id, "DEMO_FIXTURE",
+              ripple_core.iso(ripple_core.utcnow()), str(user['id']), workflow_role,
               scope_id, ripple_core.iso(ripple_core.utcnow())))
         role_conn.commit()
         role_conn.close()
@@ -255,7 +260,7 @@ def api_login():
         'Teacher': '/teacher',
         'Admin': '/'
     }
-    redirect_url = '/ripple' if demo_role else redirect_map.get(user['role'], '/')
+    redirect_url = '/ripple' if workflow_role else redirect_map.get(user['role'], '/')
     
     return jsonify({
         'success': True,
